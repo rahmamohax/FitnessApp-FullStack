@@ -1,7 +1,7 @@
 import { Injectable, signal, computed, inject } from '@angular/core';
 import { DailyNutritionSummary, GetMealRecommendationsResponse, Meal, MealDetailsResponse, MealPlan, MealPlansResponse, MealType } from '../models/nutrition.models';
 import { ProfileService } from './profile.service';
-import { ApiResponse } from '../models/api-response.model';
+import { ApiResponse, PaginatedResult } from '../models/api-response.model';
 import { environment } from '../../../environments/environment';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { catchError, map, Observable, of } from 'rxjs';
@@ -216,9 +216,9 @@ export class NutritionService {
   }
 
   fetchMealPlans(): Observable<MealPlansResponse[]> {
-    return this.http.get<ApiResponse<MealPlansResponse[]>>(`${this.apiUrl}/meal-plans`).pipe(
+    return this.http.get<ApiResponse<PaginatedResult<MealPlansResponse>>>(`${this.apiUrl}/meal-plans`).pipe(
       map(res => {
-        const items = res.data || [];
+        const items = res.data?.items || [];
         this.mealPlansSignal.set(items);
         return items;
       }),

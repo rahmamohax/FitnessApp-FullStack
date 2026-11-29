@@ -1,3 +1,5 @@
+import { PaginatedResult } from './api-response.model';
+
 export enum MealType {
   Breakfast = 'Breakfast',
   Lunch = 'Lunch',
@@ -18,14 +20,7 @@ export interface MealRecommendationDto {
 
 export interface GetMealRecommendationsResponse {
   userDailyGoalCalories: number;
-  recommendedMeals: {
-    items: MealRecommendationDto[];
-    pageIndex: number;
-    totalPages: number;
-    totalCount: number;
-    hasPreviousPage: boolean;
-    hasNextPage: boolean;
-  };
+  recommendedMeals: PaginatedResult<MealRecommendationDto>;
 }
 
 export interface MealDetailsResponse {

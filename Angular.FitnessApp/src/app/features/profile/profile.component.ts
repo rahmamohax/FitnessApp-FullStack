@@ -3,6 +3,8 @@ import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ProfileService } from '../../core/services/profile.service';
 import { AuthService } from '../../core/services/auth.service';
+import { SubscriptionService } from '../../core/services/subscription.service';
+import { SubscriptionTier } from '../../core/models/subscription.models';
 import { ToastService } from '../../core/services/toast.service';
 import { ActivityLevel, FitnessGoal, Gender } from '../../core/models/fce.models';
 import { IconComponent } from '../../shared/components/icon/icon.component';
@@ -18,6 +20,7 @@ import { UserProfile } from '../../core/models/profile.models';
 export class ProfileComponent implements OnInit {
   profileService = inject(ProfileService);
   authService = inject(AuthService);
+  subscriptionService = inject(SubscriptionService);
   private toastService = inject(ToastService);
   private router = inject(Router);
 
@@ -173,8 +176,18 @@ export class ProfileComponent implements OnInit {
   }
 
   upgradeTier(tier: 'Pro' | 'Elite'): void {
-    this.profileService.upgradeSubscription(tier);
-    this.toastService.success(`You are now on the ${tier} membership tier!`, 'Upgraded');
-    this.openSubscriptionModal.set(false);
+    const durationMonths = tier === 'Elite' ? 12 : 1;
+    this.subscriptionService.upgradeToPremium(SubscriptionTier.Premium, durationMonths).subscribe({
+      next: (res) => {
+        if (res.isSuccess) {
+          this.profileService.upgradeSubscription(tier);
+          this.toastService.success(`You are now on the ${tier} membership tier!`, 'Upgraded');
+          this.openSubscriptionModal.set(false);
+        }
+      },
+      error: () => {
+        // Handled by global errorInterceptor, state is not altered
+      }
+    });
   }
 }
