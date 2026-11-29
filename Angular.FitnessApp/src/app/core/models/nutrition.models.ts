@@ -61,7 +61,7 @@ export interface MealPlansResponse {
 export interface Meal {
   mealId: number;
   name: string;
-  type: MealType | string;
+  type: MealType | string ;
   calories: number;
   protein: number; // grams
   carbs: number; // grams

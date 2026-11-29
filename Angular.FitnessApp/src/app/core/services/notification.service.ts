@@ -14,35 +14,7 @@ export class NotificationService {
   private http = inject(HttpClient);
   private authService = inject(AuthService);
 
-  private notificationsSignal = signal<AppNotification[]>([
-    {
-      id: 1,
-      title: 'Workout Time!',
-      message: 'Your scheduled Chest & Triceps routine is ready.',
-      type: 'workout',
-      isRead: false,
-      createdAt: '15m ago',
-      actionUrl: '/app/workouts/1'
-    },
-    {
-      id: 2,
-      title: 'Daily Water Goal',
-      message: 'You are 750ml away from completing today’s hydration goal.',
-      type: 'reminder',
-      isRead: false,
-      createdAt: '1h ago',
-      actionUrl: '/app/nutrition'
-    },
-    {
-      id: 3,
-      title: 'Achievement Unlocked! 🏆',
-      message: 'You completed your 7-Day Consistency streak.',
-      type: 'achievement',
-      isRead: true,
-      createdAt: '1d ago',
-      actionUrl: '/app/progress'
-    }
-  ]);
+  private notificationsSignal = signal<AppNotification[]>([]);
 
   readonly notifications = this.notificationsSignal.asReadonly();
 
