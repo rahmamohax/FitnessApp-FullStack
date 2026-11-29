@@ -69,6 +69,10 @@ export interface ChangePasswordRequest {
   confirmPassword: string;
 }
 
+export interface ChangePasswordResponse {
+  passwordChanged : boolean
+}
+
 export interface UpdateUserInfoRequest {
   firstName: string;
   lastName: string;

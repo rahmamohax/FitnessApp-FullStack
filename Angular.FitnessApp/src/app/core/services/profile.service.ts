@@ -133,8 +133,8 @@ export class ProfileService {
             bmiCategory: m.status || 'Normal',
           } : undefined,
           membershipTier: authUser?.isPremium ? 'Pro' : 'Free',
-          joinedDate: s?.RecordedAt
-            ? new Date(s.RecordedAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+          joinedDate: ((s as any)?.recordedAt || s?.RecordedAt)
+            ? new Date((s as any)?.recordedAt || s!.RecordedAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
             : 'November 2026',
           progressStatistics: p?.progressStatistics,
         };

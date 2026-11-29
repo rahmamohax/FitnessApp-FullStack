@@ -9,6 +9,7 @@ import {
   AuthSession,
   AuthUser,
   ChangePasswordRequest,
+  ChangePasswordResponse,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
   LoginRequest,
@@ -196,7 +197,7 @@ export class AuthService {
       `${this.apiUrl}/verify-otp`,
       {
         email: request.email,
-        code: request.otp,
+        otp: request.otp,
       },
       { context: new HttpContext().set(SKIP_AUTH, true) }
     );
@@ -214,31 +215,34 @@ export class AuthService {
     );
   }
 
-  changePassword(request: ChangePasswordRequest): Observable<ApiResponse<void>> {
-    return this.http.put<ApiResponse<void>>(
+  changePassword(request: ChangePasswordRequest): Observable<ApiResponse<ChangePasswordResponse>> {
+    return this.http.put<ApiResponse<ChangePasswordResponse>>(
       `${this.apiUrl}/change-password`,
       {
         currentPassword: request.currentPassword,
-        newPassword: request.newPassword
+        newPassword: request.newPassword,
+        confirmPassword: request.confirmPassword
       }
     );
   }
 
-  completeProfileOnboarding(): void {
-    const current = this.authState();
-    if (current && current.user) {
-      this.authState.set({
-        ...current,
-        user: {
-          ...current.user,
-          isProfileComplete: true,
-        },
-      });
-    }
-
-    this.http.post<ApiResponse<void>>(`${this.apiUrl}/complete-profile`, {}).subscribe({
-      error: err => console.error('Failed to notify backend of profile completion', err),
-    });
+  completeProfileOnboarding(): Observable<ApiResponse<boolean | void>> {
+    return this.http.post<ApiResponse<boolean | void>>(`${this.apiUrl}/complete-profile`, {}).pipe(
+      tap(response => {
+        if (response.isSuccess) {
+          const current = this.authState();
+          if (current && current.user) {
+            this.authState.set({
+              ...current,
+              user: {
+                ...current.user,
+                isProfileComplete: true,
+              },
+            });
+          }
+        }
+      })
+    );
   }
 
   logout(): void {

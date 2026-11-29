@@ -3,7 +3,7 @@ import { ActivityLevel, AssignFitnessPlanResponse, CalculateMetricsResponse, Fit
 import { environment } from '../../../environments/environment';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from './auth.service';
-import { Observable, of, switchMap, tap, throwError } from 'rxjs';
+import { map, Observable, of, switchMap, tap, throwError } from 'rxjs';
 import { ApiResponse } from '../models/api-response.model';
 
 @Injectable({
@@ -71,16 +71,18 @@ export class FceService {
    * 3. Assigns matching plan
    * 4. Marks profile onboarding complete in AuthService
   */
-  calibrateAndAssignPlan(stats: SubmitFitnessStatsRequest): Observable<ApiResponse<AssignFitnessPlanResponse>>{
+  calibrateAndAssignPlan(stats: SubmitFitnessStatsRequest): Observable<ApiResponse<AssignFitnessPlanResponse>> {
     const userId = this.authService.currentUser()?.id || stats.userId;
-    if(!userId) return throwError(() => new Error('No User ID provided'));
+    if (!userId) return throwError(() => new Error('No User ID provided'));
     
-    return this.submitFitnessStats({...stats, userId}).pipe(
+    return this.submitFitnessStats({ ...stats, userId }).pipe(
       switchMap(() => this.calculateMetricServer(userId)),
       switchMap(() => this.assignPlan(userId)),
-      tap(() => {
-        this.authService.completeProfileOnboarding();
-      })
+      switchMap(planResponse =>
+        this.authService.completeProfileOnboarding().pipe(
+          map(() => planResponse)
+        )
+      )
     );
   }
 
