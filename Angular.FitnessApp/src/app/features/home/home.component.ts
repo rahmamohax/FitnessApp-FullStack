@@ -7,6 +7,7 @@ import { ProgressService } from '../../core/services/progress.service';
 import { ToastService } from '../../core/services/toast.service';
 import { IconComponent } from '../../shared/components/icon/icon.component';
 import { Workout } from '../../core/models/workout.models';
+import { SmartCoachService } from '../../core/services/smart-coach.service';
 
 @Component({
   selector: 'app-home',
@@ -28,9 +29,10 @@ export class HomeComponent implements OnInit {
   workoutService = inject(WorkoutService);
   nutritionService = inject(NutritionService);
   progressService = inject(ProgressService);
+  smartCoachService = inject(SmartCoachService)
   private toastService = inject(ToastService);
 
-  selectedDayIndex = signal<number>(2); // Default Wednesday / active
+  selectedDayIndex = signal<number>(0); // Default Wednesday / active
 
   weekDays = [
     { label: 'Mon', date: '19', completed: true },
@@ -46,10 +48,11 @@ export class HomeComponent implements OnInit {
   popularWorkouts = computed(() => this.workoutService.workouts().slice(1, 4));
 
   ngOnInit(): void {
-     if (this.workoutService.workouts().length === 0) {
+     if (this.workoutService.workouts().length === 0) 
       this.workoutService.fetchWorkouts().subscribe();
-    }
+    this.smartCoachService.fetchHomeFeed().subscribe();
   }
+  
   addWater(): void {
     this.nutritionService.addWater(250);
     this.toastService.success('Added 250ml water intake!', 'Hydration');

@@ -4,48 +4,61 @@ import { ProfileService } from './profile.service';
 import { WorkoutService } from './workout.service';
 import { NutritionService } from './nutrition.service';
 import { ProgressService } from './progress.service';
+import { environment } from '../../../environments/environment';
+import { HttpClient } from '@angular/common/http';
+import { AuthService } from './auth.service';
+import { catchError, map, Observable, of } from 'rxjs';
+import { ApiResponse } from '../models/api-response.model';
 
 @Injectable({
   providedIn: 'root'
 })
 export class SmartCoachService {
+  private readonly apiUrl = `${environment.apiUrl}/home`;
+  private readonly CHAT_STORAGE_KEY = 'super_fitness_coach_messages';
+  private readonly SESSIONS_STORAGE_KEY = 'super_fitness_coach_sessions';
+
+  private http = inject(HttpClient);
+  private authService = inject(AuthService);
   private profileService = inject(ProfileService);
   private workoutService = inject(WorkoutService);
   private nutritionService = inject(NutritionService);
   private progressService = inject(ProgressService);
 
+  private homeFeedSignal = signal<HomeFeedResponse | null>(null);
   private sessionsSignal = signal<ChatSession[]>([
-    {
-      id: 'sess_1',
-      title: 'Chest & Push Day Advice',
-      date: 'Today',
-      preview: 'Here is your optimal set and rep breakdown for chest power...'
-    },
-    {
-      id: 'sess_2',
-      title: 'Daily Macro Calibration',
-      date: 'Yesterday',
-      preview: 'Target 160g protein based on your current weight and goal.'
-    },
-    {
-      id: 'sess_3',
-      title: 'Rest Day Active Recovery',
-      date: '3 days ago',
-      preview: 'Focus on 30-min walking and hip mobility drills today.'
-    }
+    // {
+    //   id: 'sess_1',
+    //   title: 'Chest & Push Day Advice',
+    //   date: 'Today',
+    //   preview: 'Here is your optimal set and rep breakdown for chest power...'
+    // },
+    // {
+    //   id: 'sess_2',
+    //   title: 'Daily Macro Calibration',
+    //   date: 'Yesterday',
+    //   preview: 'Target 160g protein based on your current weight and goal.'
+    // },
+    // {
+    //   id: 'sess_3',
+    //   title: 'Rest Day Active Recovery',
+    //   date: '3 days ago',
+    //   preview: 'Focus on 30-min walking and hip mobility drills today.'
+    // }
   ]);
 
   private messagesSignal = signal<ChatMessage[]>([
-    {
-      id: 'msg_1',
-      sender: 'coach',
-      text: 'Hello Rahma! I am your Super Fitness AI Coach. How can I empower your training or nutrition goals today?',
-      timestamp: '10:00 AM'
-    }
+    // {
+    //   id: 'msg_1',
+    //   sender: 'coach',
+    //   text: 'Hello Rahma! I am your Super Fitness AI Coach. How can I empower your training or nutrition goals today?',
+    //   timestamp: '10:00 AM'
+    // }
   ]);
 
   private isTypingSignal = signal<boolean>(false);
 
+  readonly homeFeed = this.homeFeedSignal.asReadonly();
   readonly sessions = this.sessionsSignal.asReadonly();
   readonly messages = this.messagesSignal.asReadonly();
   readonly isTyping = this.isTypingSignal.asReadonly();
@@ -57,18 +70,49 @@ export class SmartCoachService {
     'How do I break through a weight plateau?'
   ];
 
-  /**
-   * Generates HomeFeedResponse matching SmartCoachService/Features/GetHomeFeed/HomeFeedResponse.cs
-   */
-  getHomeFeed(): HomeFeedResponse {
+    readonly coachAdvice = computed(() => {
+      const profile = this.profileService.profile();
+      const metrics = profile.metrics;
+      const name = profile.firstName;
+      const goal = profile.goal;
+      const calories = metrics?.calorieTarget ? `${metrics.calorieTarget} kcal` : 'your daily target';
+      const protein = profile.weight > 0 ? `${Math.round(profile.weight * 2.0)}g` : 'sufficient';
+      return `Welcome back, ${name}! Your metabolic target is ${calories} with ${protein} protein. Focused on "${goal}" today? Train within 1-2 reps in reserve and stay hydrated!`;
+  });
+
+  constructor() {
+    if (this.authService.isAuthenticated()) {
+      this.fetchHomeFeed().subscribe();
+    }
+  }
+
+  fetchHomeFeed(): Observable<HomeFeedResponse> {
+    return this.http.get<ApiResponse<HomeFeedResponse>>(this.apiUrl)
+    .pipe(
+      map( res => {
+        if (res.data) {
+          this.homeFeedSignal.set(res.data);
+          return res.data;
+        }
+        return this.getLocalAggregatedFeed();
+      }),
+      catchError(() => {
+        const fallback = this.getLocalAggregatedFeed();
+        this.homeFeedSignal.set(fallback);
+        return of(fallback);
+      })
+    );
+  }
+
+  private getLocalAggregatedFeed(): HomeFeedResponse {
     const profile = this.profileService.profile();
-    const workouts = this.workoutService.getWorkouts().slice(0, 3);
+    const workouts = this.workoutService.workouts().slice(0,3);
     const meals = this.nutritionService.meals().slice(0, 3);
     const stats = this.progressService.stats();
 
     return {
       profile: {
-        displayName: `${profile.firstName} ${profile.lastName}`,
+        displayName: `${profile.firstName} ${profile.lastName}`.trim() || 'Athlete',
         profilePictureUrl: profile.profilePictureUrl,
         height: profile.height,
         weight: profile.weight
@@ -110,15 +154,24 @@ export class SmartCoachService {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
 
-    this.messagesSignal.update(msgs => [...msgs, userMsg]);
+    this.messagesSignal.update(msgs => {
+      const updated = [...msgs, userMsg];
+      this.persistMessages(updated);
+      return updated;
+    });
+
     this.isTypingSignal.set(true);
 
-    // Simulate AI thinking and smart contextual response
     setTimeout(() => {
       const response = this.generateAiResponse(text.toLowerCase());
-      this.messagesSignal.update(msgs => [...msgs, response]);
+      this.messagesSignal.update(msgs => {
+        const updated = [...msgs, response];
+        this.persistMessages(updated);
+        return updated;
+      });
       this.isTypingSignal.set(false);
-    }, 900);
+      this.updateSessionPreview(text.trim());
+    }, 700);
   }
 
   private generateAiResponse(input: string): ChatMessage {
@@ -200,13 +253,69 @@ export class SmartCoachService {
   }
 
   clearChat(): void {
-    this.messagesSignal.set([
+    const profile = this.profileService.profile();
+    const initial: ChatMessage[] = [
       {
-        id: 'msg_init',
+        id: 'msg_' + Date.now(),
         sender: 'coach',
-        text: 'Welcome back! Your chat history was reset. What fitness target are we crushing next?',
+        text: `Welcome back, ${profile.firstName || 'there'}! What fitness or nutrition target are we crushing next?`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }
-    ]);
+    ];
+    this.messagesSignal.set(initial);
+    this.persistMessages(initial);
+  }
+
+  private updateSessionPreview(lastMessage: string): void {
+    const newSession: ChatSession = {
+      id: 'sess_' + Date.now(),
+      title: lastMessage.slice(0, 28) + (lastMessage.length > 28 ? '...' : ''),
+      date: 'Today',
+      preview: lastMessage
+    };
+    this.sessionsSignal.update(sessions => {
+      const updated = [newSession, ...sessions.slice(0, 5)];
+      if (typeof window !== 'undefined' && window.localStorage) {
+        localStorage.setItem(this.SESSIONS_STORAGE_KEY, JSON.stringify(updated));
+      }
+      return updated;
+    });
+  }
+  private getInitialMessages(): ChatMessage[] {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = localStorage.getItem(this.CHAT_STORAGE_KEY);
+      if (saved) {
+        try {
+          return JSON.parse(saved);
+        } catch {}
+      }
+    }
+    const profile = this.profileService.profile();
+    return [
+      {
+        id: 'msg_welcome',
+        sender: 'coach',
+        text: `Hello ${profile.firstName || 'there'}! I am your Super Fitness AI Coach. How can I empower your training or nutrition goals today?`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      }
+    ];
+  }
+
+  private getInitialSessions(): ChatSession[] {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = localStorage.getItem(this.SESSIONS_STORAGE_KEY);
+      if (saved) {
+        try {
+          return JSON.parse(saved);
+        } catch {}
+      }
+    }
+    return [];
+  }
+
+  private persistMessages(msgs: ChatMessage[]): void {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      localStorage.setItem(this.CHAT_STORAGE_KEY, JSON.stringify(msgs));
+    }
   }
 }
