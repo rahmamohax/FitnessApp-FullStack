@@ -1,4 +1,5 @@
-import { Component, ChangeDetectionStrategy, inject, signal } from '@angular/core';
+import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '../../../core/services/auth.service';
@@ -17,6 +18,7 @@ export class RegisterComponent {
   private authService = inject(AuthService);
   private toastService = inject(ToastService);
   private router = inject(Router);
+  private destroyRef = inject(DestroyRef);
 
   showPassword = signal<boolean>(false);
   isSubmitting = signal<boolean>(false);
@@ -49,7 +51,9 @@ export class RegisterComponent {
       email: email!.trim().toLowerCase(),
       phoneNumber: phoneNumber!.trim(),
       password: password!.trim()
-    }).subscribe({
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (response) => {
         this.isSubmitting.set(false);
         if(response.isSuccess){

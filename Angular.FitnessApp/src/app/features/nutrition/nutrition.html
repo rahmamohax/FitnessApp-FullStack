@@ -93,7 +93,7 @@
         @for (tab of mealTabs; track tab.value) {
         <button
             type="button"
-            (click)="selectedMealTab.set(tab.value)"
+            (click)="selectMealTab(tab.value)"
             class="px-4 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap transition-all uppercase tracking-wider"
             [class.bg-[#FF5722]]="selectedMealTab() === tab.value"
             [class.text-white]="selectedMealTab() === tab.value"

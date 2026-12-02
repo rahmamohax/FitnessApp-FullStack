@@ -1,4 +1,5 @@
-import { Component, ChangeDetectionStrategy, inject, signal } from '@angular/core';
+import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { ActivityLevel, FitnessGoal, Gender, SubmitFitnessStatsRequest } from '../../core/models/fce.models';
 import { ProfileService } from '../../core/services/profile.service';
@@ -28,6 +29,7 @@ export class QuestionnaireComponent {
   private authService = inject(AuthService);
   private toastService = inject(ToastService);
   private router = inject(Router);
+  private destroyRef = inject(DestroyRef);
 
   Gender = Gender;
 
@@ -111,7 +113,9 @@ export class QuestionnaireComponent {
       activityLevel: this.activityLevel()
     };
 
-    this.fceService.calibrateAndAssignPlan(stats).subscribe({
+    this.fceService.calibrateAndAssignPlan(stats).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (response) => {
         this.isSubmitting.set(false);
         const planName = response.data?.planName || 'Personalized Fitness Plan';

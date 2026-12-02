@@ -1,4 +1,5 @@
-import { Component, ChangeDetectionStrategy, inject, signal, OnInit } from '@angular/core';
+import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '../../../core/services/auth.service';
@@ -17,6 +18,7 @@ export class ResetPasswordComponent implements OnInit {
   private router = inject(Router);
   private authService = inject(AuthService);
   private toastService = inject(ToastService);
+  private destroyRef = inject(DestroyRef);
 
   resetToken = signal<string>('');
   showPassword = signal<boolean>(false);
@@ -58,15 +60,20 @@ export class ResetPasswordComponent implements OnInit {
       resetToken: token,
       newPassword: newPassword!,
       confirmPassword: confirmPassword!
-    }).subscribe({
-      next: () => {
-        this.toastService.success('Password reset successful. You can now login with your new password.', 'Success');
-        this.router.navigate(['/auth/login']);
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        if (res.isSuccess) {
+          this.toastService.success('Password reset successful. You can now login with your new password.', 'Success');
+          this.router.navigate(['/auth/login']);
+        }
       },
-      error: (error) => {
-        this.toastService.error(error.message, 'Error');
+      error: () => {
+        // Error toast handled globally by errorInterceptor
         this.isSubmitting.set(false);
       }
-    })
+    });
   }
 }

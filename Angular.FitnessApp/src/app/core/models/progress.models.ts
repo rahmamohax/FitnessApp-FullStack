@@ -44,6 +44,11 @@ export interface BackendLogWeightRequest {
   notes?: string;
 }
 
+export interface LogWeightEntryResponse {
+  differenceFromPrevious: number;
+  totalWeightLost: number;
+}
+
 export interface ExerciseCompletedDto {
   exerciseId: number;
   setsCompleted: number;

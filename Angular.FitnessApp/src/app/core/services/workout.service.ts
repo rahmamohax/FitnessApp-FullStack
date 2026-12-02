@@ -1,16 +1,37 @@
-import { Injectable, signal, inject } from '@angular/core';
-import { BackendStartSessionResponse, BackendWorkoutDetailsViewModel, BackendWorkoutPlanViewModel, BackendWorkoutViewModel, Exercise, StartWorkoutSessionResponse, Workout, WorkoutCompletionRequest, WorkoutDetails, WorkoutPlan } from '../models/workout.models';
+import { Injectable, signal, inject, effect } from '@angular/core';
+import {
+  BackendStartSessionResponse,
+  BackendWorkoutDetailsViewModel,
+  BackendWorkoutPlanViewModel,
+  BackendWorkoutViewModel,
+  Exercise,
+  StartWorkoutSessionResponse,
+  Workout,
+  WorkoutCompletionRequest,
+  WorkoutDetails,
+  WorkoutPlan
+} from '../models/workout.models';
 import { ApiResponse } from '../models/api-response.model';
 import { environment } from '../../../environments/environment';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { catchError, map, Observable, of } from 'rxjs';
+import { finalize, map, Observable, shareReplay, throwError } from 'rxjs';
+import { AuthService } from './auth.service';
+
+export interface WorkoutFilterParams {
+  category?: string;
+  difficulty?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
 
 @Injectable({
   providedIn: 'root'
 })
 export class WorkoutService {
-  private apiUrl = `${environment.apiUrl}`;
+  private readonly apiUrl = `${environment.apiUrl}`;
   private http = inject(HttpClient);
+  private authService = inject(AuthService);
 
   private readonly categoryImages: Record<string, string> = {
     chest: 'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=800&q=80',
@@ -21,20 +42,15 @@ export class WorkoutService {
     stomach: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=800&q=80',
     arms: 'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=800&q=80',
   };
-  private workoutsSignal = signal<WorkoutDetails[]>([]);
 
+  private workoutsSignal = signal<WorkoutDetails[]>([]);
   private workoutPlansSignal = signal<WorkoutPlan[]>([]);
+  private detailsCache = new Map<number, WorkoutDetails>();
+  private inFlightPlans$: Observable<WorkoutPlan[]> | null = null;
+  private lastUserId: string | null = null;
 
   readonly workouts = this.workoutsSignal.asReadonly();
   readonly workoutPlans = this.workoutPlansSignal.asReadonly();
-
-  constructor() {
-    // Automatically seed initial state directly from backend microservices
-    if (typeof window !== 'undefined') {
-      this.fetchWorkouts().subscribe();
-      this.fetchWorkoutPlans().subscribe();
-    }
-  }
 
   // Active workout session runner state
   private activeSessionSignal = signal<{
@@ -49,37 +65,50 @@ export class WorkoutService {
 
   readonly activeSession = this.activeSessionSignal.asReadonly();
 
-  fetchWorkouts(filterParams?: {
-    category?: string;
-    difficulty?: string;
-    search?: string;
-    page?: number;
-    pageSize?: number
-  }): Observable<Workout[]> {
+  constructor() {
+    effect(() => {
+      const userId = this.authService.currentUser()?.id ?? null;
+      if (this.lastUserId !== userId) {
+        this.lastUserId = userId;
+        this.inFlightPlans$ = null;
+        this.activeSessionSignal.set(null);
+      }
+    });
+  }
+
+  fetchWorkouts(filterParams?: WorkoutFilterParams): Observable<WorkoutDetails[]> {
+    const page = filterParams?.page ?? 1;
+    const pageSize = filterParams?.pageSize ?? 20;
+    const search = filterParams?.search?.trim() || '';
+    const category = filterParams?.category && filterParams.category !== 'all' ? filterParams.category : '';
+    const difficulty = filterParams?.difficulty && filterParams.difficulty !== 'all' ? filterParams.difficulty : '';
+
     let params = new HttpParams()
-      .set('page', (filterParams?.page ?? 1).toString())
-      .set('pageSize', (filterParams?.pageSize ?? 20).toString());
+      .set('page', page.toString())
+      .set('pageSize', pageSize.toString());
 
-    if (filterParams?.search?.trim())
-      params = params.set('search', filterParams.search.trim());
+    if (search) params = params.set('search', search);
+    if (category) params = params.set('category', category);
+    if (difficulty) params = params.set('difficulty', difficulty);
 
-    if (filterParams?.category && filterParams.category !== 'all')
-      params = params.set('category', filterParams.category);
-
-    if (filterParams?.difficulty && filterParams.difficulty !== 'all')
-      params = params.set('difficulty', filterParams.difficulty);
+    const isDefaultUnfilteredPage = page === 1 && !search && !category && !difficulty;
 
     return this.http.get<ApiResponse<BackendWorkoutViewModel[]>>(
-      `${this.apiUrl}/workouts`, { params }
+      `${this.apiUrl}/workouts`,
+      { params }
     ).pipe(
       map(res => {
-        if (!res.isSuccess || !res.data || res.data.length === 0) {
-          return this.getWorkouts(filterParams);
+        if (!res.isSuccess || !res.data) {
+          if (isDefaultUnfilteredPage) {
+            this.workoutsSignal.set([]);
+          }
+          return [];
         }
+
         const mapped: WorkoutDetails[] = res.data.map(item => {
-          const catKey = item.category.toLowerCase();
-          const existing = this.workoutsSignal().find(w => w.workoutId === item.workoutId);
-          return {
+          const catKey = (item.category || '').toLowerCase();
+          const existing = this.detailsCache.get(item.workoutId);
+          const merged: WorkoutDetails = {
             workoutId: item.workoutId,
             name: item.name,
             planId: item.planId,
@@ -92,24 +121,16 @@ export class WorkoutService {
             exercisesCount: existing?.exercises.length || 4,
             exercises: existing?.exercises || []
           };
-        });
-
-        // Merge backend results while keeping details cache
-        this.workoutsSignal.update(current => {
-          const merged = [...current];
-          for (const m of mapped) {
-            const idx = merged.findIndex(w => w.workoutId === m.workoutId);
-            if (idx >= 0) {
-              merged[idx] = { ...merged[idx], ...m };
-            } else {
-              merged.push(m);
-            }
-          }
+          this.detailsCache.set(merged.workoutId, merged);
           return merged;
         });
+
+        if (isDefaultUnfilteredPage) {
+          this.workoutsSignal.set(mapped);
+        }
+
         return mapped;
-      }),
-      catchError(() => of(this.getWorkouts(filterParams)))
+      })
     );
   }
 
@@ -117,9 +138,11 @@ export class WorkoutService {
     return this.http.get<ApiResponse<BackendWorkoutDetailsViewModel>>(`${this.apiUrl}/workouts/${id}`).pipe(
       map(res => {
         const d = res.data;
-        if (!d) throw new Error('Workout not found');
+        if (!res.isSuccess || !d) {
+          throw new Error(res.message || 'Workout not found');
+        }
         const catKey = (d.workoutCategory || '').toLowerCase();
-        const existing = this.workoutsSignal().find(w => w.workoutId === d.workoutId);
+        const existing = this.detailsCache.get(d.workoutId);
         const exercises: Exercise[] = (d.exercises || []).map(e => ({
           exerciseId: e.exerciseId,
           name: e.exerciseName,
@@ -147,27 +170,27 @@ export class WorkoutService {
           exercisesCount: exercises.length,
           exercises
         };
+
+        this.detailsCache.set(details.workoutId, details);
         this.workoutsSignal.update(list => {
-          const idx = list.findIndex(w => w.workoutId === details.workoutId);
-          if (idx >= 0) {
-            list[idx] = details;
-            return [...list];
-          }
-          return [...list, details];
+          const exists = list.some(w => w.workoutId === details.workoutId);
+          return exists
+            ? list.map(w => (w.workoutId === details.workoutId ? details : w))
+            : [...list, details];
         });
         return details;
-      }),
-      catchError(() => {
-        const fallback = this.getWorkoutById(id) || this.workoutsSignal()[0];
-        return of(fallback);
       })
     );
   }
 
   fetchWorkoutPlans(): Observable<WorkoutPlan[]> {
-    return this.http.get<ApiResponse<BackendWorkoutPlanViewModel[]>>(`${this.apiUrl}/workout-plans`).pipe(
+    if (this.inFlightPlans$) {
+      return this.inFlightPlans$;
+    }
+
+    const request$ = this.http.get<ApiResponse<BackendWorkoutPlanViewModel[]>>(`${this.apiUrl}/workout-plans`).pipe(
       map(res => {
-        if (!res.isSuccess || !res.data || res.data.length === 0) {
+        if (!res.isSuccess || !res.data) {
           return this.workoutPlansSignal();
         }
         const plans: WorkoutPlan[] = res.data.map(p => ({
@@ -183,8 +206,14 @@ export class WorkoutService {
         this.workoutPlansSignal.set(plans);
         return plans;
       }),
-      catchError(() => of(this.workoutPlansSignal()))
+      finalize(() => {
+        this.inFlightPlans$ = null;
+      }),
+      shareReplay(1)
     );
+
+    this.inFlightPlans$ = request$;
+    return request$;
   }
 
   getWorkouts(params?: { category?: string; difficulty?: string; search?: string }): Workout[] {
@@ -203,67 +232,63 @@ export class WorkoutService {
   }
 
   getWorkoutById(id: number): WorkoutDetails | undefined {
-    return this.workoutsSignal().find(w => w.workoutId === id);
+    return this.detailsCache.get(id) ?? this.workoutsSignal().find(w => w.workoutId === id);
   }
 
   startSession(workoutId: number, difficulty?: string, plannedDuration?: number): Observable<StartWorkoutSessionResponse> {
-    const workout = this.getWorkoutById(workoutId) || this.workoutsSignal()[0];
+    const workout = this.getWorkoutById(workoutId);
+    if (!workout) {
+      return throwError(() => new Error('Workout details must be loaded before starting a session.'));
+    }
+
     const diff = difficulty || workout.difficulty || 'beginner';
     const duration = plannedDuration || workout.durationInMinutes || 30;
-    let params = new HttpParams()
+    const params = new HttpParams()
       .set('Difficulty', diff)
       .set('PlannedDuration', duration.toString());
-    return this.http.post<ApiResponse<BackendStartSessionResponse>>(`${this.apiUrl}/workouts/${workoutId}/start`, {}, { params }).pipe(
+
+    return this.http.post<ApiResponse<BackendStartSessionResponse>>(
+      `${this.apiUrl}/workouts/${workoutId}/start`,
+      {},
+      { params }
+    ).pipe(
       map(res => {
         const d = res.data;
-        const sessionId = d?.sessionId || 'sess_' + Date.now().toString().slice(-6);
-        const exercisesInSession: Exercise[] = (d?.exercisesInSession && d.exercisesInSession.length > 0)
+        if (!res.isSuccess || !d?.sessionId) {
+          throw new Error(res.message || 'Failed to start workout session.');
+        }
+
+        const exercisesInSession: Exercise[] = (d.exercisesInSession && d.exercisesInSession.length > 0)
           ? d.exercisesInSession.map(e => ({
-            exerciseId: e.exerciseId,
-            name: e.name,
-            targetMuscles: e.targetMuscles,
-            equipment: e.equipment,
-            difficulty: e.difficulty,
-            description: e.description,
-            videoUrl: e.videoUrl,
-            setsDefault: e.setsDefault,
-            repsDefault: e.repsDefault,
-            restTimeInSeconds: e.restTimeInSeconds,
-            orderIndex: e.orderIndex
-          }))
+              exerciseId: e.exerciseId,
+              name: e.name,
+              targetMuscles: e.targetMuscles,
+              equipment: e.equipment,
+              difficulty: e.difficulty,
+              description: e.description,
+              videoUrl: e.videoUrl,
+              setsDefault: e.setsDefault,
+              repsDefault: e.repsDefault,
+              restTimeInSeconds: e.restTimeInSeconds,
+              orderIndex: e.orderIndex
+            }))
           : workout.exercises;
+
         this.activeSessionSignal.set({
           workout: { ...workout, exercises: exercisesInSession },
-          sessionId,
+          sessionId: d.sessionId,
           startedAt: new Date(),
           currentExerciseIndex: 0,
           currentSet: 1,
           isPaused: false,
           elapsedSeconds: 0
         });
+
         return {
-          sessionId,
-          status: d?.status || 'InProgress',
+          sessionId: d.sessionId,
+          status: d.status || 'InProgress',
           exercisesInSession
         };
-      }),
-      catchError(() => {
-        // Graceful offline fallback
-        const localSessionId = 'sess_' + Date.now().toString().slice(-6);
-        this.activeSessionSignal.set({
-          workout,
-          sessionId: localSessionId,
-          startedAt: new Date(),
-          currentExerciseIndex: 0,
-          currentSet: 1,
-          isPaused: false,
-          elapsedSeconds: 0
-        });
-        return of({
-          sessionId: localSessionId,
-          status: 'InProgress',
-          exercisesInSession: workout.exercises
-        });
       })
     );
   }

@@ -23,7 +23,7 @@ import {
   VerifyOtpResponse,
 } from '../models/auth.models';
 
-function decodeJwtPayload(token: string): Record<string, any> | null {
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
@@ -34,22 +34,43 @@ function decodeJwtPayload(token: string): Record<string, any> | null {
         .map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
         .join('')
     );
-    return JSON.parse(jsonPayload);
+    const parsed: unknown = JSON.parse(jsonPayload);
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   }
 }
 
+function readStringClaim(payload: Record<string, unknown> | null, ...keys: string[]): string {
+  if (!payload) return '';
+  for (const key of keys) {
+    const value = payload[key];
+    if (typeof value === 'string' && value.length > 0) {
+      return value;
+    }
+  }
+  return '';
+}
+
 function buildUserFromToken(token: string, profileCompleted: boolean, isPremiumFallback = false): AuthUser {
   const payload = decodeJwtPayload(token);
+  const phone = readStringClaim(
+    payload,
+    'phoneNumber',
+    'phone',
+    'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/mobilephone'
+  );
+  const isPremiumClaim = payload?.['isPremium'];
   return {
-    id: payload?.['sub'] || payload?.['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'] || '',
-    email: payload?.['email'] || payload?.['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress'] || '',
-    firstName: payload?.['firstName'] || '',
-    lastName: payload?.['lastName'] || '',
-    phoneNumber: payload?.['phoneNumber'] || payload?.['phone'] || payload?.['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/mobilephone'] || undefined,
+    id: readStringClaim(payload, 'sub', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'),
+    email: readStringClaim(payload, 'email', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress'),
+    firstName: readStringClaim(payload, 'firstName'),
+    lastName: readStringClaim(payload, 'lastName'),
+    phoneNumber: phone || undefined,
     isProfileComplete: profileCompleted,
-    isPremium: payload?.['isPremium'] === 'True' || payload?.['isPremium'] === true || isPremiumFallback,
+    isPremium: isPremiumClaim === 'True' || isPremiumClaim === true || isPremiumFallback,
   };
 }
 
@@ -255,9 +276,16 @@ export class AuthService {
     }
 
     // Always clear state and redirect, even if server call fails
+    const previousUserId = this.authState()?.user?.id;
     this.authState.set(null);
     if (typeof window !== 'undefined' && window.localStorage) {
       localStorage.removeItem(this.STORAGE_KEY);
+      // Remove legacy backend-owned profile/settings cache keys to prevent stale cross-user data
+      localStorage.removeItem('super_fitness_profile');
+      localStorage.removeItem('super_fitness_settings');
+      if (previousUserId) {
+        localStorage.removeItem(`super_fitness_phone_${previousUserId}`);
+      }
     }
     this.router.navigate(['/auth/login']);
   }

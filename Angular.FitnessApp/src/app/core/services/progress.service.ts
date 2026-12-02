@@ -1,10 +1,31 @@
-import { Injectable, signal, computed, inject } from '@angular/core';
-import { Achievement, BackendLogWeightRequest, BackendWorkoutCompletionRequest, ExerciseCompletedDto, ProgressDashboard, ProgressStats, ViewProgressDashboardResponse, WeightEntry, WorkOutCompletionResponse } from '../models/progress.models';
+import { Injectable, signal, computed, inject, effect } from '@angular/core';
+import {
+  Achievement,
+  BackendLogWeightRequest,
+  BackendWorkoutCompletionRequest,
+  ExerciseCompletedDto,
+  LogWeightEntryResponse,
+  ProgressDashboard,
+  ProgressStats,
+  ViewProgressDashboardResponse,
+  WeightEntry,
+  WorkOutCompletionResponse
+} from '../models/progress.models';
 import { WorkoutCompletionRequest } from '../models/workout.models';
 import { ApiResponse } from '../models/api-response.model';
 import { environment } from '../../../environments/environment';
 import { HttpClient } from '@angular/common/http';
-import { catchError, map, Observable, of, tap } from 'rxjs';
+import { finalize, map, Observable, shareReplay, tap } from 'rxjs';
+import { AuthService } from './auth.service';
+
+const INITIAL_STATS: ProgressStats = {
+  totalWorkouts: 0,
+  totalCaloriesBurned: 0,
+  totalMinutesTrained: 0,
+  currentStreakDays: 0,
+  longestStreakDays: 0,
+  weightLostKg: 0
+};
 
 @Injectable({
   providedIn: 'root'
@@ -12,18 +33,10 @@ import { catchError, map, Observable, of, tap } from 'rxjs';
 export class ProgressService {
   private readonly apiUrl = `${environment.apiUrl}/progress`;
   private http = inject(HttpClient);
+  private authService = inject(AuthService);
 
-  private statsSignal = signal<ProgressStats>({
-    totalWorkouts: 0,
-    totalCaloriesBurned: 0,
-    totalMinutesTrained: 0,
-    currentStreakDays: 0,
-    longestStreakDays: 0,
-    weightLostKg: 0
-  });
-
+  private statsSignal = signal<ProgressStats>({ ...INITIAL_STATS });
   private weightHistorySignal = signal<WeightEntry[]>([]);
-
   private recentWorkoutsSignal = signal<Array<{
     workoutId: number;
     name: string;
@@ -31,8 +44,10 @@ export class ProgressService {
     durationMinutes: number;
     caloriesBurned: number;
   }>>([]);
-
   private achievementsSignal = signal<Achievement[]>([]);
+
+  private inFlightDashboard$: Observable<ProgressDashboard> | null = null;
+  private lastUserId: string | null = null;
 
   readonly stats = this.statsSignal.asReadonly();
   readonly weightHistory = this.weightHistorySignal.asReadonly();
@@ -47,35 +62,46 @@ export class ProgressService {
   }));
 
   constructor() {
-    // Automatically load live progress data on startup
-    if (typeof window !== 'undefined') {
-      this.loadDashboard().subscribe();
-    }
+    effect(() => {
+      const userId = this.authService.currentUser()?.id ?? null;
+      if (this.lastUserId !== userId) {
+        this.lastUserId = userId;
+        this.inFlightDashboard$ = null;
+        this.statsSignal.set({ ...INITIAL_STATS });
+        this.weightHistorySignal.set([]);
+        this.recentWorkoutsSignal.set([]);
+        this.achievementsSignal.set([]);
+      }
+    });
   }
 
   loadDashboard(): Observable<ProgressDashboard> {
-    return this.http.get<ApiResponse<ViewProgressDashboardResponse>>(this.apiUrl).pipe(
+    if (this.inFlightDashboard$) {
+      return this.inFlightDashboard$;
+    }
+
+    const request$ = this.http.get<ApiResponse<ViewProgressDashboardResponse>>(this.apiUrl).pipe(
       map(res => {
         const d = res.data;
-        if(!d) return this.dashboard();
+        if (!d) return this.dashboard();
 
         const totalMinutes = (d.workoutHistory || []).reduce((acc, w) => acc + w.durationInMinutes, 0);
+        const prevStats = this.statsSignal();
 
         const stats: ProgressStats = {
           totalWorkouts: d.statisticsSummary?.totalWorkouts ?? (d.workoutHistory?.length || 0),
           totalCaloriesBurned: d.statisticsSummary?.totalCaloriesBurned ?? 0,
           totalMinutesTrained: totalMinutes,
-          currentStreakDays: 0,
-          longestStreakDays: 0,
-          weightLostKg: Math.round((d.statisticsSummary?.totalWeightLost ?? 0) * 10) / 10    
+          currentStreakDays: prevStats.currentStreakDays,
+          longestStreakDays: prevStats.longestStreakDays,
+          weightLostKg: Math.round((d.statisticsSummary?.totalWeightLost ?? 0) * 10) / 10
         };
 
-        const weightEntries: WeightEntry[] = (d.weightHistory || [])
-        .map((w, idx) => ({
+        const weightEntries: WeightEntry[] = (d.weightHistory || []).map((w, idx) => ({
           id: `w_${idx}_${new Date(w.date).getTime()}`,
           weight: w.weight,
           date: new Date(w.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-          notes: (w as any).notes || 'Logged check-in'
+          notes: 'Logged check-in'
         }));
 
         const workouts = (d.workoutHistory || []).map(w => ({
@@ -108,11 +134,17 @@ export class ProgressService {
           achievements
         };
       }),
-      catchError(() => of(this.dashboard()))         
+      finalize(() => {
+        this.inFlightDashboard$ = null;
+      }),
+      shareReplay(1)
     );
+
+    this.inFlightDashboard$ = request$;
+    return request$;
   }
 
-  logWeight(weight: number, notes?: string): Observable<ApiResponse<any>> {
+  logWeight(weight: number, notes?: string): Observable<ApiResponse<LogWeightEntryResponse>> {
     const today = new Date().toISOString().split('T')[0];
     const payload: BackendLogWeightRequest = {
       weight,
@@ -120,26 +152,26 @@ export class ProgressService {
       notes: notes || 'Daily check-in'
     };
 
-    return this.http.post<ApiResponse<any>>(`${this.apiUrl}/weight`, payload)
-      .pipe(
-        tap(res => {
-          if(res.isSuccess) {
-            const newEntry : WeightEntry ={
-              id: 'w_' + Date.now(),
-              weight,
-              date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-              notes: notes || 'Daily check-in'
-            };
-            this.weightHistorySignal.update(entries => [newEntry, ...entries]);
+    return this.http.post<ApiResponse<LogWeightEntryResponse>>(`${this.apiUrl}/weight`, payload).pipe(
+      tap(res => {
+        if (res.isSuccess) {
+          const newEntry: WeightEntry = {
+            id: 'w_' + Date.now(),
+            weight,
+            date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+            notes: notes || 'Daily check-in'
+          };
+          this.weightHistorySignal.update(entries => [newEntry, ...entries]);
 
-            const entries = this.weightHistorySignal();
-            if (entries.length > 1){
-              const lost = Math.round((entries[entries.length - 1].weight - weight) * 10) / 10;
-              this.statsSignal.update(s => ({...s, weightLostKg: Math.max(0, lost)}));
-            }
+          if (res.data && typeof res.data.totalWeightLost === 'number') {
+            this.statsSignal.update(s => ({
+              ...s,
+              weightLostKg: Math.round(res.data!.totalWeightLost * 10) / 10
+            }));
           }
-        })
-      );
+        }
+      })
+    );
   }
 
   logWorkoutCompletion(completion: WorkoutCompletionRequest, workoutName: string): Observable<ApiResponse<WorkOutCompletionResponse>> {
@@ -156,9 +188,12 @@ export class ProgressService {
       notes: completion.notes || 'Workout completed successfully',
       exercisesCompleted
     };
+
     return this.http.post<ApiResponse<WorkOutCompletionResponse>>(`${this.apiUrl}/workouts`, payload).pipe(
       tap(res => {
-        // Optimistically update live statistics
+        if (!res.isSuccess) {
+          return;
+        }
         this.statsSignal.update(s => ({
           ...s,
           totalWorkouts: s.totalWorkouts + 1,

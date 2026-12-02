@@ -1,13 +1,10 @@
-import { Injectable, signal, computed, inject } from '@angular/core';
+import { Injectable, signal, computed, inject, effect } from '@angular/core';
 import { ChatMessage, ChatSession, HomeFeedResponse } from '../models/smart-coach.models';
 import { ProfileService } from './profile.service';
-import { WorkoutService } from './workout.service';
-import { NutritionService } from './nutrition.service';
-import { ProgressService } from './progress.service';
 import { environment } from '../../../environments/environment';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from './auth.service';
-import { catchError, map, Observable, of } from 'rxjs';
+import { finalize, map, Observable, of, shareReplay } from 'rxjs';
 import { ApiResponse } from '../models/api-response.model';
 
 @Injectable({
@@ -15,48 +12,20 @@ import { ApiResponse } from '../models/api-response.model';
 })
 export class SmartCoachService {
   private readonly apiUrl = `${environment.apiUrl}/home`;
-  private readonly CHAT_STORAGE_KEY = 'super_fitness_coach_messages';
-  private readonly SESSIONS_STORAGE_KEY = 'super_fitness_coach_sessions';
+  private readonly CHAT_STORAGE_PREFIX = 'super_fitness_coach_messages_';
+  private readonly SESSIONS_STORAGE_PREFIX = 'super_fitness_coach_sessions_';
 
   private http = inject(HttpClient);
   private authService = inject(AuthService);
   private profileService = inject(ProfileService);
-  private workoutService = inject(WorkoutService);
-  private nutritionService = inject(NutritionService);
-  private progressService = inject(ProgressService);
 
   private homeFeedSignal = signal<HomeFeedResponse | null>(null);
-  private sessionsSignal = signal<ChatSession[]>([
-    // {
-    //   id: 'sess_1',
-    //   title: 'Chest & Push Day Advice',
-    //   date: 'Today',
-    //   preview: 'Here is your optimal set and rep breakdown for chest power...'
-    // },
-    // {
-    //   id: 'sess_2',
-    //   title: 'Daily Macro Calibration',
-    //   date: 'Yesterday',
-    //   preview: 'Target 160g protein based on your current weight and goal.'
-    // },
-    // {
-    //   id: 'sess_3',
-    //   title: 'Rest Day Active Recovery',
-    //   date: '3 days ago',
-    //   preview: 'Focus on 30-min walking and hip mobility drills today.'
-    // }
-  ]);
-
-  private messagesSignal = signal<ChatMessage[]>([
-    // {
-    //   id: 'msg_1',
-    //   sender: 'coach',
-    //   text: 'Hello Rahma! I am your Super Fitness AI Coach. How can I empower your training or nutrition goals today?',
-    //   timestamp: '10:00 AM'
-    // }
-  ]);
-
+  private sessionsSignal = signal<ChatSession[]>([]);
+  private messagesSignal = signal<ChatMessage[]>([]);
   private isTypingSignal = signal<boolean>(false);
+
+  private inFlightFeed$: Observable<HomeFeedResponse | null> | null = null;
+  private lastUserId: string | null = null;
 
   readonly homeFeed = this.homeFeedSignal.asReadonly();
   readonly sessions = this.sessionsSignal.asReadonly();
@@ -70,78 +39,56 @@ export class SmartCoachService {
     'How do I break through a weight plateau?'
   ];
 
-    readonly coachAdvice = computed(() => {
-      const profile = this.profileService.profile();
-      const metrics = profile.metrics;
-      const name = profile.firstName;
-      const goal = profile.goal;
-      const calories = metrics?.calorieTarget ? `${metrics.calorieTarget} kcal` : 'your daily target';
-      const protein = profile.weight > 0 ? `${Math.round(profile.weight * 2.0)}g` : 'sufficient';
-      return `Welcome back, ${name}! Your metabolic target is ${calories} with ${protein} protein. Focused on "${goal}" today? Train within 1-2 reps in reserve and stay hydrated!`;
+  readonly coachAdvice = computed(() => {
+    const feed = this.homeFeedSignal();
+    const profile = this.profileService.profile();
+    const name = feed?.profile?.displayName || profile.firstName || 'Athlete';
+    const goal = profile.goal;
+    const calorieTarget = feed?.metrics?.calorieTarget ?? profile.metrics?.calorieTarget;
+    const weight = feed?.profile?.weight ?? profile.weight;
+    const calories = calorieTarget ? `${Math.round(calorieTarget)} kcal` : 'your daily target';
+    const protein = weight && weight > 0 ? `${Math.round(weight * 2.0)}g` : 'sufficient';
+    return `Welcome back, ${name}! Your metabolic target is ${calories} with ${protein} protein. Focused on "${goal}" today? Train within 1-2 reps in reserve and stay hydrated!`;
   });
 
   constructor() {
-    if (this.authService.isAuthenticated()) {
-      this.fetchHomeFeed().subscribe();
-    }
+    effect(() => {
+      const userId = this.authService.currentUser()?.id ?? null;
+      if (this.lastUserId !== userId) {
+        this.lastUserId = userId;
+        this.inFlightFeed$ = null;
+        this.homeFeedSignal.set(null);
+        this.sessionsSignal.set(userId ? this.loadLocalSessions(userId) : []);
+        this.messagesSignal.set(userId ? this.loadLocalMessages(userId) : []);
+      }
+    });
   }
 
-  fetchHomeFeed(): Observable<HomeFeedResponse> {
-    return this.http.get<ApiResponse<HomeFeedResponse>>(this.apiUrl)
-    .pipe(
-      map( res => {
-        if (res.data) {
+  fetchHomeFeed(): Observable<HomeFeedResponse | null> {
+    if (!this.authService.isAuthenticated()) {
+      return of(null);
+    }
+
+    if (this.inFlightFeed$) {
+      return this.inFlightFeed$;
+    }
+
+    const request$ = this.http.get<ApiResponse<HomeFeedResponse>>(this.apiUrl).pipe(
+      map(res => {
+        if (res.isSuccess && res.data) {
           this.homeFeedSignal.set(res.data);
           return res.data;
         }
-        return this.getLocalAggregatedFeed();
+        return this.homeFeedSignal();
       }),
-      catchError(() => {
-        const fallback = this.getLocalAggregatedFeed();
-        this.homeFeedSignal.set(fallback);
-        return of(fallback);
-      })
+      finalize(() => {
+        this.inFlightFeed$ = null;
+      }),
+      shareReplay(1)
     );
-  }
 
-  private getLocalAggregatedFeed(): HomeFeedResponse {
-    const profile = this.profileService.profile();
-    const workouts = this.workoutService.workouts().slice(0,3);
-    const meals = this.nutritionService.meals().slice(0, 3);
-    const stats = this.progressService.stats();
-
-    return {
-      profile: {
-        displayName: `${profile.firstName} ${profile.lastName}`.trim() || 'Athlete',
-        profilePictureUrl: profile.profilePictureUrl,
-        height: profile.height,
-        weight: profile.weight
-      },
-      metrics: profile.metrics ? {
-        bmr: profile.metrics.bmr,
-        tdee: profile.metrics.tdee,
-        calorieTarget: profile.metrics.calorieTarget
-      } : null,
-      suggestedWorkouts: workouts,
-      nutrition: {
-        dailyGoalCalories: profile.metrics?.calorieTarget ?? 2200,
-        recommendedMeals: meals.map(m => ({
-          mealId: m.mealId,
-          name: m.name,
-          type: m.type as string,
-          calories: m.calories,
-          protein: m.protein
-        }))
-      },
-      progress: {
-        totalWorkouts: stats.totalWorkouts,
-        totalCaloriesBurned: stats.totalCaloriesBurned,
-        totalWeightLost: stats.weightLostKg,
-        currentStreak: stats.currentStreakDays,
-        longestStreak: stats.longestStreakDays
-      },
-      generatedAt: new Date().toISOString()
-    };
+    this.inFlightFeed$ = request$;
+    return request$;
   }
 
   sendMessage(text: string): void {
@@ -243,11 +190,10 @@ export class SmartCoachService {
       };
     }
 
-    // Default response
     return {
       id: 'coach_' + Date.now(),
       sender: 'coach',
-      text: `Great question! To maximize results toward your goal, ensure you train with intensity within 1-2 reps in reserve (RIR), sleep 7-8 hours nightly, and hit your hydration targets. Let me know if you would like a custom workout or meal plan adjustment!`,
+      text: 'Great question! To maximize results toward your goal, ensure you train with intensity within 1-2 reps in reserve (RIR), sleep 7-8 hours nightly, and hit your hydration targets. Let me know if you would like a custom workout or meal plan adjustment!',
       timestamp: time
     };
   }
@@ -266,7 +212,16 @@ export class SmartCoachService {
     this.persistMessages(initial);
   }
 
+  private getChatStorageKey(userId: string): string {
+    return `${this.CHAT_STORAGE_PREFIX}${userId}`;
+  }
+
+  private getSessionsStorageKey(userId: string): string {
+    return `${this.SESSIONS_STORAGE_PREFIX}${userId}`;
+  }
+
   private updateSessionPreview(lastMessage: string): void {
+    const userId = this.authService.currentUser()?.id;
     const newSession: ChatSession = {
       id: 'sess_' + Date.now(),
       title: lastMessage.slice(0, 28) + (lastMessage.length > 28 ? '...' : ''),
@@ -275,47 +230,51 @@ export class SmartCoachService {
     };
     this.sessionsSignal.update(sessions => {
       const updated = [newSession, ...sessions.slice(0, 5)];
-      if (typeof window !== 'undefined' && window.localStorage) {
-        localStorage.setItem(this.SESSIONS_STORAGE_KEY, JSON.stringify(updated));
+      if (userId && typeof window !== 'undefined' && window.localStorage) {
+        localStorage.setItem(this.getSessionsStorageKey(userId), JSON.stringify(updated));
       }
       return updated;
     });
   }
-  private getInitialMessages(): ChatMessage[] {
+
+  private loadLocalMessages(userId: string): ChatMessage[] {
     if (typeof window !== 'undefined' && window.localStorage) {
-      const saved = localStorage.getItem(this.CHAT_STORAGE_KEY);
+      const saved = localStorage.getItem(this.getChatStorageKey(userId));
       if (saved) {
         try {
-          return JSON.parse(saved);
-        } catch {}
+          const parsed: unknown = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            return parsed as ChatMessage[];
+          }
+        } catch {
+          localStorage.removeItem(this.getChatStorageKey(userId));
+        }
       }
     }
-    const profile = this.profileService.profile();
-    return [
-      {
-        id: 'msg_welcome',
-        sender: 'coach',
-        text: `Hello ${profile.firstName || 'there'}! I am your Super Fitness AI Coach. How can I empower your training or nutrition goals today?`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }
-    ];
+    return [];
   }
 
-  private getInitialSessions(): ChatSession[] {
+  private loadLocalSessions(userId: string): ChatSession[] {
     if (typeof window !== 'undefined' && window.localStorage) {
-      const saved = localStorage.getItem(this.SESSIONS_STORAGE_KEY);
+      const saved = localStorage.getItem(this.getSessionsStorageKey(userId));
       if (saved) {
         try {
-          return JSON.parse(saved);
-        } catch {}
+          const parsed: unknown = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            return parsed as ChatSession[];
+          }
+        } catch {
+          localStorage.removeItem(this.getSessionsStorageKey(userId));
+        }
       }
     }
     return [];
   }
 
   private persistMessages(msgs: ChatMessage[]): void {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      localStorage.setItem(this.CHAT_STORAGE_KEY, JSON.stringify(msgs));
+    const userId = this.authService.currentUser()?.id;
+    if (userId && typeof window !== 'undefined' && window.localStorage) {
+      localStorage.setItem(this.getChatStorageKey(userId), JSON.stringify(msgs));
     }
   }
 }
