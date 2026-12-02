@@ -1,12 +1,12 @@
-import { Component, ChangeDetectionStrategy, inject, signal, OnInit, computed } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal, OnInit, computed } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { ProfileService } from '../../core/services/profile.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { NutritionService } from '../../core/services/nutrition.service';
 import { ProgressService } from '../../core/services/progress.service';
 import { ToastService } from '../../core/services/toast.service';
 import { IconComponent } from '../../shared/components/icon/icon.component';
-import { Workout } from '../../core/models/workout.models';
 import { SmartCoachService } from '../../core/services/smart-coach.service';
 
 @Component({
@@ -31,6 +31,7 @@ export class HomeComponent implements OnInit {
   progressService = inject(ProgressService);
   smartCoachService = inject(SmartCoachService);
   private toastService = inject(ToastService);
+  private destroyRef = inject(DestroyRef);
 
   feed = computed(() => this.smartCoachService.homeFeed());
 
@@ -64,7 +65,7 @@ export class HomeComponent implements OnInit {
     const feed = this.smartCoachService.homeFeed();
     const suggested = feed?.suggestedWorkouts;
     if (suggested && suggested.length > 0) {
-      const firstId = (suggested[0] as any).workoutId ?? (suggested[0] as any).id;
+      const firstId = suggested[0].workoutId;
       const matched = this.workoutService.workouts().find(w => w.workoutId === firstId);
       if (matched) return matched;
     }
@@ -75,19 +76,25 @@ export class HomeComponent implements OnInit {
     const feed = this.smartCoachService.homeFeed();
     const suggested = feed?.suggestedWorkouts;
     if (suggested && suggested.length > 1) {
-      const suggestedIds = suggested.slice(1).map(s => (s as any).workoutId ?? (s as any).id);
-      const matched = this.workoutService.workouts().filter(w => suggestedIds.includes(w.workoutId));
+      const suggestedIds = new Set(suggested.slice(1).map(s => s.workoutId));
+      const matched = this.workoutService.workouts().filter(w => suggestedIds.has(w.workoutId));
       if (matched.length > 0) return matched;
     }
     return this.workoutService.workouts().slice(1, 4);
   });
 
   ngOnInit(): void {
-    if (this.workoutService.workouts().length === 0) 
-      this.workoutService.fetchWorkouts().subscribe();
-    this.smartCoachService.fetchHomeFeed().subscribe();
+    if (this.workoutService.workouts().length === 0) {
+      this.workoutService.fetchWorkouts().pipe(
+        takeUntilDestroyed(this.destroyRef)
+      ).subscribe({ error: () => {} });
+    }
+
+    this.smartCoachService.fetchHomeFeed().pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({ error: () => {} });
   }
-  
+
   addWater(): void {
     this.nutritionService.addWater(250);
     this.toastService.success('Added 250ml water intake!', 'Hydration');

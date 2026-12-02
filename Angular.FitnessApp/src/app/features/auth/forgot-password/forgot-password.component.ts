@@ -1,4 +1,5 @@
-import { Component, ChangeDetectionStrategy, inject, signal } from '@angular/core';
+import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '../../../core/services/auth.service';
@@ -16,6 +17,7 @@ export class ForgotPasswordComponent {
   private authService = inject(AuthService);
   private toastService = inject(ToastService);
   private router = inject(Router);
+  private destroyRef = inject(DestroyRef);
 
   isSubmitting = signal<boolean>(false);
 
@@ -29,11 +31,15 @@ export class ForgotPasswordComponent {
     this.isSubmitting.set(true);
     const email = this.form.value.email!;
 
-    this.authService.forgotPassword({ email }).subscribe({
+    this.authService.forgotPassword({ email }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (res) => {
-        this.toastService.info(res.message, 'OTP Code Sent');
         this.isSubmitting.set(false);
-        this.router.navigate(['/auth/verify-otp'], { queryParams: { email } });
+        if (res.isSuccess) {
+          this.toastService.info(res.message, 'OTP Code Sent');
+          this.router.navigate(['/auth/verify-otp'], { queryParams: { email } });
+        }
       },
       error: () => {
         this.isSubmitting.set(false);

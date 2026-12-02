@@ -1,5 +1,10 @@
-import { Workout } from './workout.models';
-import { Meal } from './nutrition.models';
+export interface HomeFeedWorkoutItem {
+  workoutId: number;
+  name: string;
+  category: string;
+  durationInMinutes: number;
+  difficulty: string;
+}
 
 export interface HomeFeedProfileSection {
   displayName: string;
@@ -36,7 +41,7 @@ export interface HomeFeedProgressSection {
 export interface HomeFeedResponse {
   profile: HomeFeedProfileSection | null;
   metrics: HomeFeedMetricsSection | null;
-  suggestedWorkouts: Workout[];
+  suggestedWorkouts: HomeFeedWorkoutItem[];
   nutrition: HomeFeedNutritionSection | null;
   progress: HomeFeedProgressSection | null;
   generatedAt: string;

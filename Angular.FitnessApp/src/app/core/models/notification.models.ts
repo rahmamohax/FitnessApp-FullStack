@@ -16,6 +16,7 @@ export interface AppNotification {
   message: string;
   type?: 'workout' | 'nutrition' | 'achievement' | 'reminder';
   isRead: boolean;
+  isLocal?: boolean;
   createdAt?: string;
   actionUrl?: string;
 }

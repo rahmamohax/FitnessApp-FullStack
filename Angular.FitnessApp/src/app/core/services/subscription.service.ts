@@ -1,8 +1,9 @@
-import { inject, Injectable, signal, computed } from '@angular/core';
+import { inject, Injectable, signal, computed, effect } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/api-response.model';
+import { AuthService } from './auth.service';
 import {
   SubscriptionStatusResponse,
   SubscriptionTier,
@@ -15,8 +16,20 @@ import {
 export class SubscriptionService {
   private readonly apiUrl = `${environment.apiUrl}/subscription`;
   private http = inject(HttpClient);
+  private authService = inject(AuthService);
 
   private subscriptionStatusSignal = signal<SubscriptionStatusResponse | null>(null);
+  private lastUserId: string | null = null;
+
+  constructor() {
+    effect(() => {
+      const userId = this.authService.currentUser()?.id ?? null;
+      if (this.lastUserId !== userId) {
+        this.lastUserId = userId;
+        this.subscriptionStatusSignal.set(null);
+      }
+    });
+  }
 
   readonly subscriptionStatus = this.subscriptionStatusSignal.asReadonly();
   readonly isPremium = computed(() => {

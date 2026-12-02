@@ -1,4 +1,5 @@
-import { Component, ChangeDetectionStrategy, inject, signal, OnInit, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal, OnInit, OnDestroy } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../core/services/auth.service';
@@ -16,12 +17,13 @@ export class VerifyOtpComponent implements OnInit, OnDestroy {
   private router = inject(Router);
   private authService = inject(AuthService);
   private toastService = inject(ToastService);
+  private destroyRef = inject(DestroyRef);
 
   email = signal<string>('athlete@superfitness.com');
   digits = signal<string[]>(['8', '4', '9', '2', '0', '1']);
   isSubmitting = signal<boolean>(false);
   countdown = signal<number>(45);
-  private timerInterval: any;
+  private timerInterval: ReturnType<typeof setInterval> | null = null;
 
   ngOnInit(): void {
     const qEmail = this.route.snapshot.queryParamMap.get('email');
@@ -68,7 +70,9 @@ export class VerifyOtpComponent implements OnInit, OnDestroy {
     const code = this.digits().join('');
     this.isSubmitting.set(true);
 
-    this.authService.verifyOtp({ email: this.email(), otp: code }).subscribe({
+    this.authService.verifyOtp({ email: this.email(), otp: code }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (res) => {
         this.isSubmitting.set(false);
         if (res.isSuccess && res.data) {
@@ -89,8 +93,15 @@ export class VerifyOtpComponent implements OnInit, OnDestroy {
 
   resendCode(): void {
     this.countdown.set(60);
-    this.authService.forgotPassword({ email: this.email() }).subscribe({
-      next: () => this.toastService.info('A new OTP was sent to your email.', 'Code Resent')
+    this.authService.forgotPassword({ email: this.email() }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: (res) => {
+        if (res.isSuccess) {
+          this.toastService.info('A new OTP was sent to your email.', 'Code Resent');
+        }
+      },
+      error: () => {}
     });
   }
 }

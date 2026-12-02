@@ -46,8 +46,8 @@ export interface UserProfile {
   weight: number; // in kg
   targetWeight?: number;
   height: number; // in cm
-  goal: FitnessGoal;
-  activityLevel: ActivityLevel;
+  goal: string;
+  activityLevel: string;
   metrics?: FitnessMetrics;
   membershipTier: 'Free' | 'Pro' | 'Elite';
   joinedDate: string;

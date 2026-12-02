@@ -1,4 +1,5 @@
-import { Component, ChangeDetectionStrategy, inject, signal, OnInit } from '@angular/core';
+import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ProfileService } from '../../core/services/profile.service';
@@ -6,7 +7,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { SubscriptionService } from '../../core/services/subscription.service';
 import { SubscriptionTier } from '../../core/models/subscription.models';
 import { ToastService } from '../../core/services/toast.service';
-import { ActivityLevel, FitnessGoal, Gender } from '../../core/models/fce.models';
+import { ActivityLevel, FitnessGoal } from '../../core/models/fce.models';
 import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ExitModalComponent } from '../../shared/components/exit-modal/exit-modal.component';
 import { UserProfile } from '../../core/models/profile.models';
@@ -23,6 +24,7 @@ export class ProfileComponent implements OnInit {
   subscriptionService = inject(SubscriptionService);
   private toastService = inject(ToastService);
   private router = inject(Router);
+  private destroyRef = inject(DestroyRef);
 
   isUploadingPicture = signal<boolean>(false);
   openEditInfoModal = signal<boolean>(false);
@@ -58,7 +60,6 @@ export class ProfileComponent implements OnInit {
   ];
 
   ngOnInit(): void {
-    // Sync initial edit fields if cached
     const currentUser = this.authService.currentUser();
     if (!currentUser?.isProfileComplete) {
       this.router.navigate(['/questionnaire']);
@@ -68,14 +69,18 @@ export class ProfileComponent implements OnInit {
     const p = this.profileService.profile();
     this.syncEditFields(p);
 
-    // Fetch live profile, biometric stats, and metrics from the microservices
-    this.profileService.loadProfile().subscribe({
+    this.profileService.loadProfile().pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (profile) => {
         this.syncEditFields(profile);
       },
+      error: () => {}
     });
 
-    this.profileService.loadSettings().subscribe();
+    this.profileService.loadSettings().pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({ error: () => {} });
   }
 
   private syncEditFields(p: UserProfile): void {
@@ -104,10 +109,14 @@ export class ProfileComponent implements OnInit {
 
     this.isUploadingPicture.set(true);
 
-    this.profileService.uploadProfilePicture(file).subscribe({
-      next: () => {
+    this.profileService.uploadProfilePicture(file).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: (res) => {
         this.isUploadingPicture.set(false);
-        this.toastService.success('Profile picture updated successfully!', 'Avatar Updated');
+        if (res.isSuccess) {
+          this.toastService.success('Profile picture updated successfully!', 'Avatar Updated');
+        }
       },
       error: () => {
         this.isUploadingPicture.set(false);
@@ -148,57 +157,77 @@ export class ProfileComponent implements OnInit {
       lastName,
       email,
       phoneNumber: phone
-    }).subscribe({
-      next: () => {
-        this.toastService.success('Profile details updated successfully.', 'Profile Saved');
-        this.openEditInfoModal.set(false);
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: (res) => {
+        if (res.isSuccess) {
+          this.toastService.success('Profile details updated successfully.', 'Profile Saved');
+          this.openEditInfoModal.set(false);
+        }
       },
       error: () => {
-        // Handled by errorInterceptor
+        // Handled globally by errorInterceptor
       }
     });
   }
 
   saveWeight(): void {
     const newWeight = Number(this.editWeightValue);
-    this.profileService.updateMetrics({ weight: newWeight }).subscribe({
+    this.profileService.updateMetrics({ weight: newWeight }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: () => {
         this.toastService.success(`Weight updated to ${newWeight} kg. Metrics recalibrated!`, 'Metrics Updated');
         this.openEditWeightModal.set(false);
       },
+      error: () => {}
     });
   }
 
   saveGoal(): void {
-    this.profileService.updateMetrics({ goal: this.editGoalValue }).subscribe({
+    this.profileService.updateMetrics({ goal: this.editGoalValue }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: () => {
         this.toastService.success(`Fitness goal set to "${this.editGoalValue}"!`, 'Goal Updated');
         this.openEditGoalModal.set(false);
       },
+      error: () => {}
     });
   }
 
   saveActivity(): void {
-    this.profileService.updateMetrics({ activityLevel: this.editActivityValue }).subscribe({
+    this.profileService.updateMetrics({ activityLevel: this.editActivityValue }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: () => {
         this.toastService.success(`Activity level adjusted to "${this.editActivityValue}"!`, 'Activity Recalibrated');
         this.openEditActivityModal.set(false);
       },
+      error: () => {}
     });
   }
 
   toggleSetting(key: 'notificationsEnabled' | 'soundEffects'): void {
     const current = this.profileService.settings()[key];
-    this.profileService.updateSettings({ [key]: !current }).subscribe({
+    this.profileService.updateSettings({ [key]: !current }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: () => this.toastService.info('Preferences updated'),
+      error: () => {}
     });
   }
 
   changeUnit(unit: 'metric' | 'imperial'): void {
-    this.profileService.updateSettings({ units: unit }).subscribe({
+    this.profileService.updateSettings({ units: unit }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: () => this.toastService.info(`Units switched to ${unit}`),
+      error: () => {}
     });
   }
+
   confirmSignOut(): void {
     this.openExitModal.set(false);
     this.authService.logout();
@@ -207,7 +236,9 @@ export class ProfileComponent implements OnInit {
 
   upgradeTier(tier: 'Pro' | 'Elite'): void {
     const durationMonths = tier === 'Elite' ? 12 : 1;
-    this.subscriptionService.upgradeToPremium(SubscriptionTier.Premium, durationMonths).subscribe({
+    this.subscriptionService.upgradeToPremium(SubscriptionTier.Premium, durationMonths).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (res) => {
         if (res.isSuccess) {
           this.profileService.upgradeSubscription(tier);

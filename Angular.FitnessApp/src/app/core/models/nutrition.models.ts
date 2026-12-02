@@ -30,11 +30,11 @@ export interface MealDetailsResponse {
   protein: number;
   carbs: number;
   fats: number;
-  ingredients: any;
-  instructions: any;
-  variations?: any;
-  allergens?: any;
-  tags?: any;
+  ingredients: unknown;
+  instructions: unknown;
+  variations?: unknown;
+  allergens?: unknown;
+  tags?: unknown;
 }
 
 export interface MealPlanItemResponse {

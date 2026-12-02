@@ -1,9 +1,11 @@
-import { Component, ChangeDetectionStrategy, inject, signal, OnInit, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal, OnInit, OnDestroy } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { catchError, EMPTY, map, switchMap } from 'rxjs';
 import { WorkoutService } from '../../../core/services/workout.service';
 import { ProgressService } from '../../../core/services/progress.service';
 import { ToastService } from '../../../core/services/toast.service';
-import { WorkoutDetails, Exercise, WorkoutCompletionRequest } from '../../../core/models/workout.models';
+import { WorkoutDetails, Exercise } from '../../../core/models/workout.models';
 import { ExerciseCompletedDto } from '../../../core/models/progress.models';
 import { IconComponent } from '../../../shared/components/icon/icon.component';
 
@@ -19,12 +21,14 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
   private workoutService = inject(WorkoutService);
   private progressService = inject(ProgressService);
   private toastService = inject(ToastService);
+  private destroyRef = inject(DestroyRef);
 
   workout = signal<WorkoutDetails | null>(null);
   isFavorite = signal<boolean>(false);
 
   // Active workout runner state
   isSessionActive = signal<boolean>(false);
+  isCompleting = signal<boolean>(false);
   sessionSeconds = signal<number>(0);
   currentExerciseIndex = signal<number>(0);
   currentSet = signal<number>(1);
@@ -36,22 +40,35 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
   completedDurationMinutes = signal<number>(0);
   completedCalories = signal<number>(0);
 
-  private timerInterval: any;
+  private timerInterval: ReturnType<typeof setInterval> | null = null;
 
   ngOnInit(): void {
-    const idParam = this.route.snapshot.paramMap.get('id');
-    const workoutId = idParam ? parseInt(idParam, 10) : 1;
-    
-    const cached = this.workoutService.getWorkoutById(workoutId);
-    if(cached) this.workout.set(cached);
-
-    this.workoutService.fetchWorkoutById(workoutId).subscribe({
-      next: (details) => this.workout.set(details)
-    })
+    this.route.paramMap.pipe(
+      map(params => {
+        const idParam = params.get('id');
+        const parsed = idParam ? parseInt(idParam, 10) : 1;
+        return Number.isNaN(parsed) ? 1 : parsed;
+      }),
+      switchMap(workoutId => {
+        const cached = this.workoutService.getWorkoutById(workoutId);
+        if (cached) {
+          this.workout.set(cached);
+        }
+        return this.workoutService.fetchWorkoutById(workoutId).pipe(
+          catchError(() => EMPTY)
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(details => {
+      this.workout.set(details);
+    });
   }
 
   ngOnDestroy(): void {
-    if (this.timerInterval) clearInterval(this.timerInterval);
+    if (this.timerInterval) {
+      clearInterval(this.timerInterval);
+      this.timerInterval = null;
+    }
   }
 
   currentExercise(): Exercise | null {
@@ -69,11 +86,14 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
     const w = this.workout();
     if (!w) return;
 
-    this.workoutService.startSession(w.workoutId, 
+    this.workoutService.startSession(
+      w.workoutId,
       w.difficulty as string,
       w.durationInMinutes
-     ).subscribe({
-      next: (sessionRes) => {
+    ).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: () => {
         this.isSessionActive.set(true);
         this.sessionSeconds.set(0);
         this.currentExerciseIndex.set(0);
@@ -93,8 +113,11 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
         }, 1000);
 
         this.toastService.success(`Session started! Let's get moving!`, 'Workout In Progress');
+      },
+      error: () => {
+        // Error toast handled globally by errorInterceptor
       }
-     });
+    });
   }
 
   completeSet(): void {
@@ -110,8 +133,8 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
       this.isResting.set(true);
       this.restSecondsLeft.set(ex.restTimeInSeconds);
     } else {
-      // Completed all sets for this exercise, advance to next exercise
-      const w = this.workout()!;
+      const w = this.workout();
+      if (!w) return;
       if (this.currentExerciseIndex() < w.exercises.length - 1) {
         this.currentExerciseIndex.update(i => i + 1);
         this.currentSet.set(1);
@@ -119,7 +142,6 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
         this.restSecondsLeft.set(60);
         this.toastService.success(`Great job on ${ex.name}! Up next: ${w.exercises[this.currentExerciseIndex()].name}`);
       } else {
-        // Finished all exercises
         this.finishEarly();
       }
     }
@@ -130,11 +152,16 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
   }
 
   finishEarly(): void {
-    if (this.timerInterval) clearInterval(this.timerInterval);
+    if (this.isCompleting()) return;
+    const w = this.workout();
+    if (!w) return;
 
-    const w = this.workout()!;
+    if (this.timerInterval) {
+      clearInterval(this.timerInterval);
+      this.timerInterval = null;
+    }
+
     const durMins = Math.max(1, Math.round(this.sessionSeconds() / 60));
-    // Calculate realistic rate based on the workout's estimated calories per minute
     const burnPerMin = (w.caloriesBurn && w.durationInMinutes) ? (w.caloriesBurn / w.durationInMinutes) : 8.5;
     const calories = Math.max(1, Math.round(durMins * burnPerMin));
 
@@ -158,6 +185,7 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
       }
     }
 
+    this.isCompleting.set(true);
     this.progressService.logWorkoutCompletion(
       {
         workoutId: w.workoutId,
@@ -167,15 +195,28 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
         exercisesCompleted
       },
       w.name
-    ).subscribe();
-
-    this.isSessionActive.set(false);
-    this.workoutService.cancelSession();
-    this.showCelebrationModal.set(true);
+    ).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: (res) => {
+        this.isCompleting.set(false);
+        if (res.isSuccess) {
+          this.isSessionActive.set(false);
+          this.workoutService.cancelSession();
+          this.showCelebrationModal.set(true);
+        }
+      },
+      error: () => {
+        this.isCompleting.set(false);
+      }
+    });
   }
 
   cancelSession(): void {
-    if (this.timerInterval) clearInterval(this.timerInterval);
+    if (this.timerInterval) {
+      clearInterval(this.timerInterval);
+      this.timerInterval = null;
+    }
     this.isSessionActive.set(false);
     this.workoutService.cancelSession();
     this.toastService.warning('Workout session canceled.');
