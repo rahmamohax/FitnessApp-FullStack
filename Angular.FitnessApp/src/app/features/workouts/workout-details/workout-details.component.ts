@@ -3,7 +3,8 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { WorkoutService } from '../../../core/services/workout.service';
 import { ProgressService } from '../../../core/services/progress.service';
 import { ToastService } from '../../../core/services/toast.service';
-import { WorkoutDetails, Exercise } from '../../../core/models/workout.models';
+import { WorkoutDetails, Exercise, WorkoutCompletionRequest } from '../../../core/models/workout.models';
+import { ExerciseCompletedDto } from '../../../core/models/progress.models';
 import { IconComponent } from '../../../shared/components/icon/icon.component';
 
 @Component({
@@ -141,13 +142,29 @@ export class WorkoutDetailsComponent implements OnInit, OnDestroy {
     this.completedCalories.set(calories);
     const activeSess = this.workoutService.activeSession();
 
+    const exercisesCompleted: ExerciseCompletedDto[] = [];
+    if (w.exercises && w.exercises.length > 0) {
+      const maxIdx = Math.min(this.currentExerciseIndex(), w.exercises.length - 1);
+      for (let i = 0; i <= maxIdx; i++) {
+        const ex = w.exercises[i];
+        const isCurrent = i === this.currentExerciseIndex();
+        const sets = isCurrent ? Math.min(this.currentSet(), ex.setsDefault) : ex.setsDefault;
+        exercisesCompleted.push({
+          exerciseId: ex.exerciseId,
+          setsCompleted: sets > 0 ? sets : 1,
+          repsCompleted: ex.repsDefault || 10,
+          weightUsed: 0
+        });
+      }
+    }
+
     this.progressService.logWorkoutCompletion(
       {
         workoutId: w.workoutId,
         sessionId: activeSess?.sessionId || `sess_${Date.now()}`,
         durationInMinutes: durMins,
         caloriesBurned: calories,
-        exercisesCompleted: this.currentExerciseIndex() + 1
+        exercisesCompleted
       },
       w.name
     ).subscribe();

@@ -1,5 +1,5 @@
 import { Injectable, signal, computed, inject } from '@angular/core';
-import { Achievement, BackendLogWeightRequest, BackendWorkoutCompletionRequest, ProgressDashboard, ProgressStats, ViewProgressDashboardResponse, WeightEntry, WorkOutCompletionResponse } from '../models/progress.models';
+import { Achievement, BackendLogWeightRequest, BackendWorkoutCompletionRequest, ExerciseCompletedDto, ProgressDashboard, ProgressStats, ViewProgressDashboardResponse, WeightEntry, WorkOutCompletionResponse } from '../models/progress.models';
 import { WorkoutCompletionRequest } from '../models/workout.models';
 import { ApiResponse } from '../models/api-response.model';
 import { environment } from '../../../environments/environment';
@@ -75,7 +75,7 @@ export class ProgressService {
           id: `w_${idx}_${new Date(w.date).getTime()}`,
           weight: w.weight,
           date: new Date(w.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-          notes: w.notes || 'Checkpoint'
+          notes: (w as any).notes || 'Logged check-in'
         }));
 
         const workouts = (d.workoutHistory || []).map(w => ({
@@ -87,11 +87,11 @@ export class ProgressService {
         }));
 
         const achievements: Achievement[] = (d.achievements || []).map((a, idx) => ({
-          id: `ach_${a.achievementId || idx}`,
+          id: `ach_${a.achievementId ?? idx}`,
           title: a.name,
-          description: a.description || 'Milestone achieved along your progression.',
-          icon: this.mapAchievementIcon(a.name),
-          unlockedAt: a.earnedAt ? new Date(a.earnedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : undefined,
+          description: this.getAchievementDescription(a.name, a.criteriaType),
+          icon: a.iconUrl || this.mapAchievementIcon(a.name),
+          unlockedAt: undefined,
           isUnlocked: true,
           progressPercent: 100
         }));
@@ -143,6 +143,10 @@ export class ProgressService {
   }
 
   logWorkoutCompletion(completion: WorkoutCompletionRequest, workoutName: string): Observable<ApiResponse<WorkOutCompletionResponse>> {
+    const exercisesCompleted: ExerciseCompletedDto[] = Array.isArray(completion.exercisesCompleted)
+      ? completion.exercisesCompleted
+      : [];
+
     const payload: BackendWorkoutCompletionRequest = {
       workoutId: completion.workoutId,
       sessionId: completion.sessionId || `sess_${Date.now()}`,
@@ -150,7 +154,7 @@ export class ProgressService {
       caloriesBurned: completion.caloriesBurned,
       rating: completion.rating ?? 5,
       notes: completion.notes || 'Workout completed successfully',
-      exercisesCompleted: []
+      exercisesCompleted
     };
     return this.http.post<ApiResponse<WorkOutCompletionResponse>>(`${this.apiUrl}/workouts`, payload).pipe(
       tap(res => {
@@ -176,7 +180,22 @@ export class ProgressService {
     );
   }
 
-    private mapAchievementIcon(name: string): string {
+  private getAchievementDescription(name: string, criteriaType?: number): string {
+    switch (criteriaType) {
+      case 0:
+        return 'Milestone reached for completing total workout sessions.';
+      case 1:
+        return 'Consistency milestone for maintaining your daily workout streak.';
+      case 2:
+        return 'High-energy milestone for total cumulative calories burned.';
+      case 3:
+        return 'Weekly performance milestone for sessions completed in a single week.';
+      default:
+        return `${name} milestone unlocked along your progression.`;
+    }
+  }
+
+  private mapAchievementIcon(name: string): string {
     const n = (name || '').toLowerCase();
     if (n.includes('streak') || n.includes('week') || n.includes('day')) return 'trophy';
     if (n.includes('calorie') || n.includes('burn')) return 'fire';

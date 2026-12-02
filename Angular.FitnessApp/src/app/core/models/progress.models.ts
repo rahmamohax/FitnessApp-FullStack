@@ -8,7 +8,6 @@ export interface BackendStatisticsSummaryDto {
 export interface BackendWeightHistoryDto {
   weight: number;
   date: string;
-  notes?: string;
 }
 
 export interface BackendWorkoutHistoryDto {
@@ -25,12 +24,10 @@ export interface BackendWeekComparisonsDto {
 }
 
 export interface BackendAchievementDto {
-  achievementId?: number;
+  achievementId: number;
   name: string;
-  description?: string;
   iconUrl?: string;
   criteriaType?: number;
-  earnedAt?: string;
 }
 
 export interface ViewProgressDashboardResponse {

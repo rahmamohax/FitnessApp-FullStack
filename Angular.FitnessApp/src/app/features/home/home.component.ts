@@ -29,26 +29,61 @@ export class HomeComponent implements OnInit {
   workoutService = inject(WorkoutService);
   nutritionService = inject(NutritionService);
   progressService = inject(ProgressService);
-  smartCoachService = inject(SmartCoachService)
+  smartCoachService = inject(SmartCoachService);
   private toastService = inject(ToastService);
 
-  selectedDayIndex = signal<number>(0); // Default Wednesday / active
+  feed = computed(() => this.smartCoachService.homeFeed());
 
-  weekDays = [
-    { label: 'Mon', date: '19', completed: true },
-    { label: 'Tue', date: '20', completed: true },
-    { label: 'Wed', date: '21', completed: true },
-    { label: 'Thu', date: '22', completed: false },
-    { label: 'Fri', date: '23', completed: false },
-    { label: 'Sat', date: '24', completed: false },
-    { label: 'Sun', date: '25', completed: false }
-  ];
+  currentMonthYear = computed(() =>
+    new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  );
 
-  featuredWorkout = computed(() => this.workoutService.workouts()[0]);
-  popularWorkouts = computed(() => this.workoutService.workouts().slice(1, 4));
+  weekDays = computed(() => {
+    const today = new Date();
+    const currentDayOfWeek = today.getDay();
+    const monday = new Date(today);
+    const diff = (currentDayOfWeek + 6) % 7;
+    monday.setDate(today.getDate() - diff);
+
+    const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return labels.map((label, index) => {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + index);
+      const isPastOrToday = d <= today;
+      return {
+        label,
+        date: d.getDate().toString(),
+        completed: isPastOrToday && index <= diff,
+      };
+    });
+  });
+
+  selectedDayIndex = signal<number>((new Date().getDay() + 6) % 7);
+
+  featuredWorkout = computed(() => {
+    const feed = this.smartCoachService.homeFeed();
+    const suggested = feed?.suggestedWorkouts;
+    if (suggested && suggested.length > 0) {
+      const firstId = (suggested[0] as any).workoutId ?? (suggested[0] as any).id;
+      const matched = this.workoutService.workouts().find(w => w.workoutId === firstId);
+      if (matched) return matched;
+    }
+    return this.workoutService.workouts()[0];
+  });
+
+  popularWorkouts = computed(() => {
+    const feed = this.smartCoachService.homeFeed();
+    const suggested = feed?.suggestedWorkouts;
+    if (suggested && suggested.length > 1) {
+      const suggestedIds = suggested.slice(1).map(s => (s as any).workoutId ?? (s as any).id);
+      const matched = this.workoutService.workouts().filter(w => suggestedIds.includes(w.workoutId));
+      if (matched.length > 0) return matched;
+    }
+    return this.workoutService.workouts().slice(1, 4);
+  });
 
   ngOnInit(): void {
-     if (this.workoutService.workouts().length === 0) 
+    if (this.workoutService.workouts().length === 0) 
       this.workoutService.fetchWorkouts().subscribe();
     this.smartCoachService.fetchHomeFeed().subscribe();
   }

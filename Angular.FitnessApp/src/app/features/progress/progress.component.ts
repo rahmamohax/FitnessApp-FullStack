@@ -28,8 +28,8 @@ export class ProgressComponent implements OnInit {
   }
 
   submitWeight(): void {
-    if (this.newWeight < 30 || this.newWeight > 300) {
-      this.toastService.error('Please enter a valid weight between 30 and 300 kg.');
+    if (this.newWeight < 40 || this.newWeight > 200) {
+      this.toastService.error('Please enter a valid weight between 40 and 200 kg.');
       return;
     }
 

@@ -85,6 +85,7 @@ export interface AuthUser {
   email: string;
   firstName: string;
   lastName: string;
+  phoneNumber?: string;
   isProfileComplete: boolean;
   isPremium: boolean;
 }

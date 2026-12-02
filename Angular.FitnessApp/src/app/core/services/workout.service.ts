@@ -303,7 +303,12 @@ export class WorkoutService {
       sessionId: s.sessionId,
       durationInMinutes: durationMinutes,
       caloriesBurned: Math.round(durationMinutes * 9.2),
-      exercisesCompleted: s.workout.exercises.length,
+      exercisesCompleted: (s.workout.exercises || []).map(ex => ({
+        exerciseId: ex.exerciseId,
+        setsCompleted: ex.setsDefault || 3,
+        repsCompleted: ex.repsDefault || 10,
+        weightUsed: 0
+      })),
       rating: 5,
       notes: 'Great workout session finished!'
     };
