@@ -1,3 +1,5 @@
+import { ExerciseCompletedDto } from './progress.models';
+
 export enum WorkOutCategory {
   FullBody = 'fullBody',
   Chest = 'chest',
@@ -20,7 +22,6 @@ export { WorkOutDifficulty as WorkoutDifficulty };
 
 // Backend DTOs from WorkOutController.cs
 export interface BackendWorkoutViewModel {
-  map(arg0: (item: any) => { workoutId: any; name: any; planId: any; category: any; difficulty: any; durationInMinutes: any; caloriesBurn: number; description: string; imageUrl: string; exercisesCount: number; exercises: Exercise[]; }): WorkoutDetails[];
   workoutId: number;
   name: string;
   planId?: string;
@@ -141,5 +142,5 @@ export interface WorkoutCompletionRequest {
   caloriesBurned: number;
   rating?: number;
   notes?: string;
-  exercisesCompleted: number;
+  exercisesCompleted: ExerciseCompletedDto[];
 }

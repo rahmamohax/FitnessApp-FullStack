@@ -116,16 +116,46 @@ export class ProfileComponent implements OnInit {
   }
 
   saveProfileInfo(): void {
+    const firstName = (this.editFirstName || '').trim();
+    const lastName = (this.editLastName || '').trim();
+    const email = (this.editEmail || '').trim();
+    const phone = (this.editPhone || '').trim();
+
+    if (firstName.length < 2 || firstName.length > 50) {
+      this.toastService.error('First name must be between 2 and 50 characters.', 'Validation Error');
+      return;
+    }
+
+    if (lastName.length < 2 || lastName.length > 50) {
+      this.toastService.error('Last name must be between 2 and 50 characters.', 'Validation Error');
+      return;
+    }
+
+    const emailRegex = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+    if (!email || !emailRegex.test(email)) {
+      this.toastService.error('A valid email address is required.', 'Validation Error');
+      return;
+    }
+
+    const egyptianPhoneRegex = /^(\+20|0)?1[0125]\d{8}$/;
+    if (!phone || !egyptianPhoneRegex.test(phone)) {
+      this.toastService.error('A valid Egyptian phone number is required (e.g., 01012345678 or +201012345678).', 'Validation Error');
+      return;
+    }
+
     this.profileService.updateProfile({
-      firstName: this.editFirstName,
-      lastName: this.editLastName,
-      email: this.editEmail,
-      phoneNumber: this.editPhone
+      firstName,
+      lastName,
+      email,
+      phoneNumber: phone
     }).subscribe({
       next: () => {
         this.toastService.success('Profile details updated successfully.', 'Profile Saved');
         this.openEditInfoModal.set(false);
       },
+      error: () => {
+        // Handled by errorInterceptor
+      }
     });
   }
 

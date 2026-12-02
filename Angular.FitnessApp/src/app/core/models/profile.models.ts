@@ -24,14 +24,7 @@ export interface UpdateProfileRequest {
   firstName: string;
   lastName: string;
   email: string;
-  phoneNumber?: string;
-}
-
-export interface UpdateProfileRequest {
-  firstName: string;
-  lastName: string;
-  email: string;
-  phoneNumber?: string;
+  phoneNumber: string;
 }
 export interface UpdateProfileResponse {
   isSuccess: boolean;

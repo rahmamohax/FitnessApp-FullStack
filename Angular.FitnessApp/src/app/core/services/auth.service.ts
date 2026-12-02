@@ -47,6 +47,7 @@ function buildUserFromToken(token: string, profileCompleted: boolean, isPremiumF
     email: payload?.['email'] || payload?.['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress'] || '',
     firstName: payload?.['firstName'] || '',
     lastName: payload?.['lastName'] || '',
+    phoneNumber: payload?.['phoneNumber'] || payload?.['phone'] || payload?.['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/mobilephone'] || undefined,
     isProfileComplete: profileCompleted,
     isPremium: payload?.['isPremium'] === 'True' || payload?.['isPremium'] === true || isPremiumFallback,
   };

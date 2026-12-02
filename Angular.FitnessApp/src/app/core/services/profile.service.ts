@@ -111,32 +111,38 @@ export class ProfileService {
         const s = statsRes?.data;
         const m = metricsRes?.data;
         const authUser = this.authService.currentUser();
+        const currentProfile = this.profileSignal();
+
+        const effectiveWeight = s?.weight ?? p?.fceProfile?.weight ?? currentProfile?.weight ?? 0;
+        const effectiveHeight = s?.height ?? p?.fceProfile?.height ?? currentProfile?.height ?? 0;
+        const recordedDate = (s as any)?.recordedAt || s?.RecordedAt;
+
         const updated: UserProfile = {
           userId: p?.userId?.toString() || userId,
-          firstName: p?.firstName || authUser?.firstName || '',
-          lastName: p?.lastName || authUser?.lastName || '',
-          email: authUser?.email || '',
-          phoneNumber: '',
-          profilePictureUrl: p?.profilePictureUrl || '',
-          age: s?.age ?? 0,
-          gender: (s?.gender as Gender) ?? Gender.None,
-          weight: s?.weight ?? p?.fceProfile?.weight ?? 0,
-          height: s?.height ?? p?.fceProfile?.height ?? 0,
-          targetWeight: s?.weight ? Math.round(s.weight * 0.95) : 0,
-          goal: normalizeFitnessGoal(s?.goal),
-          activityLevel: normalizeActivityLevel(s?.activityLevel),
+          firstName: p?.firstName || authUser?.firstName || currentProfile?.firstName || '',
+          lastName: p?.lastName || authUser?.lastName || currentProfile?.lastName || '',
+          email: authUser?.email || currentProfile?.email || '',
+          phoneNumber: currentProfile?.phoneNumber || authUser?.phoneNumber || '',
+          profilePictureUrl: p?.profilePictureUrl || currentProfile?.profilePictureUrl || '',
+          age: s?.age ?? currentProfile?.age ?? 0,
+          gender: (s?.gender as Gender) ?? currentProfile?.gender ?? Gender.None,
+          weight: effectiveWeight,
+          height: effectiveHeight,
+          targetWeight: effectiveWeight ? Math.round(effectiveWeight * 0.95) : 0,
+          goal: normalizeFitnessGoal(s?.goal ?? currentProfile?.goal),
+          activityLevel: normalizeActivityLevel(s?.activityLevel ?? currentProfile?.activityLevel),
           metrics: m ? {
             bmr: Math.round(m.bmr),
             tdee: Math.round(m.tdee),
             calorieTarget: Math.round(m.calorieTarget),
-            bmi: s?.weight && s?.height ? Math.round((s.weight / Math.pow(s.height / 100, 2)) * 10) / 10 : 0,
+            bmi: effectiveWeight && effectiveHeight ? Math.round((effectiveWeight / Math.pow(effectiveHeight / 100, 2)) * 10) / 10 : 0,
             bmiCategory: m.status || 'Normal',
-          } : undefined,
-          membershipTier: authUser?.isPremium ? 'Pro' : 'Free',
-          joinedDate: ((s as any)?.recordedAt || s?.RecordedAt)
-            ? new Date((s as any)?.recordedAt || s!.RecordedAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
-            : 'November 2026',
-          progressStatistics: p?.progressStatistics,
+          } : currentProfile?.metrics,
+          membershipTier: authUser?.isPremium ? 'Pro' : (currentProfile?.membershipTier || 'Free'),
+          joinedDate: recordedDate
+            ? new Date(recordedDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+            : (currentProfile?.joinedDate || new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })),
+          progressStatistics: p?.progressStatistics || currentProfile?.progressStatistics,
         };
         this.persistProfile(updated);
         return updated;

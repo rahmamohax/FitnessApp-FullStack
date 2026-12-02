@@ -17,7 +17,7 @@
             <app-icon name="flame" size="18"/>
           </div>
           <div>
-            <div class="text-xs font-bold text-white">{{ progressService.stats().currentStreakDays }} Days Streak!</div>
+            <div class="text-xs font-bold text-white">{{ feed()?.progress?.currentStreak ?? progressService.stats().currentStreakDays }} Days Streak!</div>
             <div class="text-[10px] text-slate-400">Keep up the momentum</div>
           </div>
         </div>
@@ -30,11 +30,11 @@
             <app-icon name="calendar" size="16" cssClass="text-[#FF5722]"/>
             <span class="text-xs font-bold text-white uppercase tracking-wider">Weekly Activity</span>
           </div>
-          <span class="text-[11px] text-slate-400">October 2026</span>
+          <span class="text-[11px] text-slate-400">{{ currentMonthYear() }}</span>
         </div>
 
         <div class="grid grid-cols-7 gap-2 text-center">
-          @for (day of weekDays; track day.label; let idx = $index) {
+          @for (day of weekDays(); track day.label; let idx = $index) {
             <button
               type="button"
               (click)="selectedDayIndex.set(idx)"
@@ -68,34 +68,47 @@
               <app-icon name="flame" size="16"/>
             </div>
           </div>
-          <div class="text-2xl font-black text-white">420 <span class="text-xs font-semibold text-slate-400">kcal</span></div>
-          <p class="text-[11px] text-emerald-400 mt-1 flex items-center gap-1">
-            <span>↑ 85%</span> of daily 500 kcal goal
+          <div class="text-2xl font-black text-white">
+            {{ feed()?.progress?.totalCaloriesBurned ?? progressService.stats().totalCaloriesBurned }}
+            <span class="text-xs font-semibold text-slate-400">kcal</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-1">
+            @if (feed()?.metrics?.calorieTarget) {
+              Target: {{ feed()!.metrics!.calorieTarget }} kcal
+            } @else {
+              Total calories burned
+            }
           </p>
         </div>
 
-        <!-- Active Training Time -->
+        <!-- Active Training Sessions -->
         <div class="p-4 rounded-3xl bg-[#161622] border border-white/5 shadow-xl relative overflow-hidden group">
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-medium text-slate-400">Duration</span>
+            <span class="text-xs font-medium text-slate-400">Workouts</span>
             <div class="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-400 flex items-center justify-center">
               <app-icon name="clock" size="16"/>
             </div>
           </div>
-          <div class="text-2xl font-black text-white">45 <span class="text-xs font-semibold text-slate-400">mins</span></div>
-          <p class="text-[11px] text-slate-400 mt-1">1 session logged today</p>
+          <div class="text-2xl font-black text-white">
+            {{ feed()?.progress?.totalWorkouts ?? progressService.stats().totalWorkouts }}
+            <span class="text-xs font-semibold text-slate-400">sessions</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-1">Total workouts completed</p>
         </div>
 
-        <!-- Step Count -->
+        <!-- Weight Lost -->
         <div class="p-4 rounded-3xl bg-[#161622] border border-white/5 shadow-xl relative overflow-hidden group">
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-medium text-slate-400">Step Count</span>
+            <span class="text-xs font-medium text-slate-400">Weight Lost</span>
             <div class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
               <app-icon name="activity" size="16"/>
             </div>
           </div>
-          <div class="text-2xl font-black text-white">8,420</div>
-          <p class="text-[11px] text-slate-400 mt-1">Goal: 10,000 steps</p>
+          <div class="text-2xl font-black text-white">
+            {{ feed()?.progress?.totalWeightLost ?? progressService.stats().weightLostKg }}
+            <span class="text-xs font-semibold text-slate-400">kg</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-1">Total weight change</p>
         </div>
 
         <!-- Water Intake Tracker -->
@@ -125,8 +138,8 @@
       @if (featuredWorkout(); as featured) {
       <section class="relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl group">
         <img
-          [src]="featuredWorkout().imageUrl"
-          [alt]="featuredWorkout().name"
+          [src]="featured.imageUrl"
+          [alt]="featured.name"
           class="w-full h-56 sm:h-64 object-cover object-center group-hover:scale-105 transition-transform duration-700"
         />
         <div class="absolute inset-0 bg-gradient-to-t from-[#0D0D12] via-[#0D0D12]/70 to-transparent"></div>
@@ -137,32 +150,32 @@
               Featured Workout
             </span>
             <span class="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-slate-300 text-[10px] font-semibold">
-              {{ featuredWorkout().difficulty }}
+              {{ featured.difficulty }}
             </span>
           </div>
 
           <h2 class="text-xl sm:text-2xl font-black uppercase text-white mb-1.5">
-            {{ featuredWorkout().name }}
+            {{ featured.name }}
           </h2>
 
           <div class="flex items-center gap-4 text-xs text-slate-300 mb-4">
             <span class="flex items-center gap-1.5">
               <app-icon name="clock" size="14" cssClass="text-[#FF5722]"/>
-              {{ featuredWorkout().durationInMinutes }} mins
+              {{ featured.durationInMinutes }} mins
             </span>
             <span class="flex items-center gap-1.5">
               <app-icon name="flame" size="14" cssClass="text-[#FF5722]"/>
-              {{ featuredWorkout().caloriesBurn }} kcal
+              {{ featured.caloriesBurn }} kcal
             </span>
             <span class="flex items-center gap-1.5">
               <app-icon name="dumbbell" size="14" cssClass="text-[#FF5722]"/>
-              5 Exercises
+              {{ featured.exercisesCount || (featured.exercises.length || 5) }} Exercises
             </span>
           </div>
 
           <div class="flex items-center gap-3">
             <a
-              [routerLink]="['/app/workouts', featuredWorkout().workoutId]"
+              [routerLink]="['/app/workouts', featured.workoutId]"
               class="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-[#FF5722] to-[#FF7043] text-white font-bold text-xs uppercase tracking-wider hover:opacity-95 shadow-lg shadow-[#FF5722]/30 transition-all"
             >
               <app-icon name="play" size="14"/>

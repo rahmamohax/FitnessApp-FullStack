@@ -80,7 +80,12 @@ export class FceService {
       switchMap(() => this.assignPlan(userId)),
       switchMap(planResponse =>
         this.authService.completeProfileOnboarding().pipe(
-          map(() => planResponse)
+          map(compRes => {
+            if (!compRes.isSuccess) {
+              throw new Error(compRes.message || 'Profile completion failed on backend');
+            }
+            return planResponse;
+          })
         )
       )
     );
