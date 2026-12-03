@@ -1,20 +1,22 @@
 import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal, OnInit } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ProfileService } from '../../core/services/profile.service';
 import { AuthService } from '../../core/services/auth.service';
+import { FceService } from '../../core/services/fce.service';
 import { SubscriptionService } from '../../core/services/subscription.service';
 import { SubscriptionTier } from '../../core/models/subscription.models';
 import { ToastService } from '../../core/services/toast.service';
-import { ActivityLevel, FitnessGoal } from '../../core/models/fce.models';
+import { ActivityLevel, FitnessGoal, RecalculateMetricsResponse } from '../../core/models/fce.models';
 import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ExitModalComponent } from '../../shared/components/exit-modal/exit-modal.component';
 import { UserProfile } from '../../core/models/profile.models';
 
 @Component({
   selector: 'app-profile',
-  imports: [FormsModule, IconComponent, ExitModalComponent],
+  imports: [FormsModule, DatePipe, IconComponent, ExitModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './profile.html'
 })
@@ -22,17 +24,34 @@ export class ProfileComponent implements OnInit {
   profileService = inject(ProfileService);
   authService = inject(AuthService);
   subscriptionService = inject(SubscriptionService);
+  private fceService = inject(FceService);
   private toastService = inject(ToastService);
   private router = inject(Router);
   private destroyRef = inject(DestroyRef);
 
   isUploadingPicture = signal<boolean>(false);
+  isRecalculating = signal<boolean>(false);
+  isChangingPassword = signal<boolean>(false);
+  isCancelingSubscription = signal<boolean>(false);
   openEditInfoModal = signal<boolean>(false);
   openEditWeightModal = signal<boolean>(false);
   openEditGoalModal = signal<boolean>(false);
   openEditActivityModal = signal<boolean>(false);
+  openRecalculateModal = signal<boolean>(false);
+  openChangePasswordModal = signal<boolean>(false);
+  recalculationResult = signal<RecalculateMetricsResponse | null>(null);
   openSubscriptionModal = signal<boolean>(false);
+  confirmCancelSubscription = signal<boolean>(false);
   openExitModal = signal<boolean>(false);
+
+  // Recalculation form values
+  recalcNewWeight: number | null = null;
+  recalcReason = 'Weight check-in update';
+
+  // Change password form values
+  currentPassword = '';
+  newPassword = '';
+  confirmNewPassword = '';
 
   // Form values
   editFirstName = this.profileService.profile().firstName;
@@ -81,6 +100,20 @@ export class ProfileComponent implements OnInit {
     this.profileService.loadSettings().pipe(
       takeUntilDestroyed(this.destroyRef)
     ).subscribe({ error: () => {} });
+
+    this.subscriptionService.getStatus().pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: (res) => {
+        if (res.isSuccess && res.data) {
+          const activePremium =
+            res.data.status?.toLowerCase() === 'active' &&
+            res.data.tier?.toLowerCase() === 'premium';
+          this.profileService.upgradeSubscription(activePremium ? 'Pro' : 'Free');
+        }
+      },
+      error: () => {}
+    });
   }
 
   private syncEditFields(p: UserProfile): void {
@@ -209,6 +242,55 @@ export class ProfileComponent implements OnInit {
     });
   }
 
+  openRecalculateWorkflow(): void {
+    const currentWeight = this.profileService.profile().weight;
+    this.recalcNewWeight = currentWeight >= 40 && currentWeight <= 200 ? currentWeight : null;
+    this.recalcReason = 'Periodic fitness recalibration';
+    this.recalculationResult.set(null);
+    this.openRecalculateModal.set(true);
+  }
+
+  runRecalculation(): void {
+    if (this.isRecalculating()) return;
+
+    const newWeight = this.recalcNewWeight !== null && this.recalcNewWeight !== undefined
+      ? Number(this.recalcNewWeight)
+      : undefined;
+
+    if (newWeight !== undefined && (Number.isNaN(newWeight) || newWeight < 40 || newWeight > 200)) {
+      this.toastService.error('Weight must be between 40 and 200 kg.', 'Validation Error');
+      return;
+    }
+
+    this.isRecalculating.set(true);
+    this.fceService.recalculateMetrics({
+      newWeight,
+      reason: this.recalcReason.trim() || undefined,
+      triggeredBy: 'UserProfile'
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: (res) => {
+        this.isRecalculating.set(false);
+        if (res.isSuccess && res.data) {
+          this.recalculationResult.set(res.data);
+          this.profileService.loadProfile(true).pipe(
+            takeUntilDestroyed(this.destroyRef)
+          ).subscribe({ error: () => {} });
+          this.toastService.success(
+            res.data.planReassignment
+              ? 'Metrics recalculated and your fitness plan was automatically reassigned!'
+              : 'Metabolic metrics recalculated successfully.',
+            'Metrics Updated'
+          );
+        }
+      },
+      error: () => {
+        this.isRecalculating.set(false);
+      }
+    });
+  }
+
   toggleSetting(key: 'notificationsEnabled' | 'soundEffects'): void {
     const current = this.profileService.settings()[key];
     this.profileService.updateSettings({ [key]: !current }).pipe(
@@ -242,12 +324,85 @@ export class ProfileComponent implements OnInit {
       next: (res) => {
         if (res.isSuccess) {
           this.profileService.upgradeSubscription(tier);
-          this.toastService.success(`You are now on the ${tier} membership tier!`, 'Upgraded');
+          this.confirmCancelSubscription.set(false);
+          this.toastService.success(`Your Premium subscription (${durationMonths} month${durationMonths > 1 ? 's' : ''}) is now active!`, 'Upgraded');
           this.openSubscriptionModal.set(false);
         }
       },
       error: () => {
         // Handled by global errorInterceptor, state is not altered
+      }
+    });
+  }
+
+  cancelCurrentSubscription(): void {
+    if (this.isCancelingSubscription()) return;
+    this.isCancelingSubscription.set(true);
+
+    this.subscriptionService.cancelSubscription().pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: (res) => {
+        this.isCancelingSubscription.set(false);
+        if (res.isSuccess) {
+          this.profileService.upgradeSubscription('Free');
+          this.confirmCancelSubscription.set(false);
+          this.toastService.info('Your Premium subscription has been canceled.', 'Subscription Canceled');
+          this.openSubscriptionModal.set(false);
+        }
+      },
+      error: () => {
+        this.isCancelingSubscription.set(false);
+      }
+    });
+  }
+
+  openChangePasswordWorkflow(): void {
+    this.currentPassword = '';
+    this.newPassword = '';
+    this.confirmNewPassword = '';
+    this.openChangePasswordModal.set(true);
+  }
+
+  submitChangePassword(): void {
+    if (this.isChangingPassword()) return;
+
+    if (!this.currentPassword.trim()) {
+      this.toastService.error('Current password is required.', 'Validation Error');
+      return;
+    }
+
+    const strongPasswordRegex = /^(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z0-9]).{6,}$/;
+    if (!strongPasswordRegex.test(this.newPassword)) {
+      this.toastService.error(
+        'Password must be at least 6 characters with an uppercase letter, a digit, and a special character.',
+        'Validation Error'
+      );
+      return;
+    }
+
+    if (this.newPassword !== this.confirmNewPassword) {
+      this.toastService.error('New password and confirmation do not match.', 'Validation Error');
+      return;
+    }
+
+    this.isChangingPassword.set(true);
+    this.profileService.changePassword({
+      currentPassword: this.currentPassword,
+      newPassword: this.newPassword,
+      confirmPassword: this.confirmNewPassword
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: (res) => {
+        this.isChangingPassword.set(false);
+        if (res.isSuccess) {
+          this.toastService.success('Your password has been updated.', 'Password Changed');
+          this.openChangePasswordModal.set(false);
+        }
+      },
+      error: () => {
+        this.isChangingPassword.set(false);
       }
     });
   }

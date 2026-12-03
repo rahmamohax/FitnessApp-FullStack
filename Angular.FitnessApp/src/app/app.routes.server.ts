@@ -2,6 +2,10 @@ import { RenderMode, ServerRoute } from '@angular/ssr';
 
 export const serverRoutes: ServerRoute[] = [
   {
+    path: 'app/workouts/plans/:planId',
+    renderMode: RenderMode.Client
+  },
+  {
     path: 'app/workouts/:id',
     renderMode: RenderMode.Prerender,
     getPrerenderParams: async () => [

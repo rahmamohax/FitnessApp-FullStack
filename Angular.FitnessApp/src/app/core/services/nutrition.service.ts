@@ -320,15 +320,55 @@ export class NutritionService {
   }
 
   fetchMealPlans(page = 1, pageSize = 10): Observable<MealPlansResponse[]> {
+    return this.fetchMealPlansPaged(page, pageSize).pipe(
+      map(paged => paged.items)
+    );
+  }
+
+  fetchMealPlansPaged(page = 1, pageSize = 10): Observable<PaginatedResult<MealPlansResponse>> {
     const params = new HttpParams()
       .set('Page', page.toString())
       .set('PageSize', pageSize.toString());
 
     return this.http.get<ApiResponse<PaginatedResult<MealPlansResponse>>>(`${this.apiUrl}/meal-plans`, { params }).pipe(
       map(res => {
-        const items = res.data?.items || [];
-        this.mealPlansSignal.set(items);
-        return items;
+        const paged: PaginatedResult<MealPlansResponse> = res.data ?? {
+          items: [],
+          page,
+          pageSize,
+          totalCount: 0,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPreviousPage: false
+        };
+        this.mealPlansSignal.set(paged.items || []);
+        return paged;
+      })
+    );
+  }
+
+  fetchMealPlansByCalories(calorie: number, page = 1, pageSize = 10): Observable<PaginatedResult<MealPlansResponse>> {
+    const params = new HttpParams()
+      .set('Calorie', Math.round(calorie).toString())
+      .set('Page', page.toString())
+      .set('PageSize', pageSize.toString());
+
+    return this.http.get<ApiResponse<PaginatedResult<MealPlansResponse>>>(
+      `${this.apiUrl}/meal-plans/by-calories`,
+      { params }
+    ).pipe(
+      map(res => {
+        const paged: PaginatedResult<MealPlansResponse> = res.data ?? {
+          items: [],
+          page,
+          pageSize,
+          totalCount: 0,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPreviousPage: false
+        };
+        this.mealPlansSignal.set(paged.items || []);
+        return paged;
       })
     );
   }

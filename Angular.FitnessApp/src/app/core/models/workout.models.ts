@@ -63,6 +63,26 @@ export interface BackendWorkoutPlanViewModel {
   difficulty?: string;
 }
 
+export interface BackendWorkoutByPlanViewModel {
+  planId: string;
+  workoutId: number;
+  workoutName: string;
+  workoutCategory: string;
+  workoutDifficulty: string;
+  durationInMinutes: number;
+  planName?: string;
+  planDescription?: string;
+  planGoal?: string;
+  planStatus?: string;
+}
+
+export interface BackendExerciseSummaryViewModel {
+  exerciseId: number;
+  name: string;
+  difficulty: string;
+  description: string;
+}
+
 export interface BackendStartSessionExercise {
   id: number;
   exerciseId: number;

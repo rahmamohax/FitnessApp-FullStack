@@ -11,6 +11,7 @@ import {
   UpdateBackendSettingsRequest,
   UpdateSettingsResponse
 } from '../models/profile.models';
+import { ChangePasswordRequest, ChangePasswordResponse } from '../models/auth.models';
 import {
   ActivityLevel,
   FitnessGoal,
@@ -372,10 +373,21 @@ export class ProfileService {
     );
   }
 
-  upgradeSubscription(tier: 'Pro' | 'Elite'): void {
+  upgradeSubscription(tier: 'Free' | 'Pro' | 'Elite'): void {
     this.profileSignal.update(current => ({
       ...current,
       membershipTier: tier
     }));
+  }
+
+  changePassword(request: ChangePasswordRequest): Observable<ApiResponse<ChangePasswordResponse>> {
+    return this.http.put<ApiResponse<ChangePasswordResponse>>(
+      `${this.apiUrl}/profile/change-password`,
+      {
+        currentPassword: request.currentPassword,
+        newPassword: request.newPassword,
+        confirmPassword: request.confirmPassword
+      }
+    );
   }
 }
