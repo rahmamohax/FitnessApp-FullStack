@@ -4,7 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { WorkoutService } from '../../../core/services/workout.service';
 import { FceService } from '../../../core/services/fce.service';
-import { WorkoutDetails, WorkoutPlan } from '../../../core/models/workout.models';
+import { WorkoutDetails } from '../../../core/models/workout.models';
 import { PlanConfigDetailResponse } from '../../../core/models/fce.models';
 import { IconComponent } from '../../../shared/components/icon/icon.component';
 
@@ -22,7 +22,6 @@ export class WorkoutPlanDetailsComponent implements OnInit {
 
   isLoading = signal<boolean>(true);
   planId = signal<string>('');
-  workoutPlan = signal<WorkoutPlan | null>(null);
   planConfig = signal<PlanConfigDetailResponse | null>(null);
   workouts = signal<WorkoutDetails[]>([]);
   notFound = signal<boolean>(false);
@@ -41,12 +40,13 @@ export class WorkoutPlanDetailsComponent implements OnInit {
         }
 
         return forkJoin({
-          workoutPlan: this.workoutService.fetchWorkoutPlanById(planId).pipe(catchError(() => of(null))),
           planConfig: this.fceService.getPlanConfigDetail(planId).pipe(
             map(res => (res.isSuccess ? res.data : null)),
             catchError(() => of(null))
           ),
-          workouts: this.workoutService.fetchWorkoutsByPlan(planId).pipe(catchError(() => of([] as WorkoutDetails[])))
+          workouts: this.workoutService.fetchWorkoutsByPlan(planId).pipe(
+            catchError(() => of([] as WorkoutDetails[]))
+          )
         });
       }),
       takeUntilDestroyed(this.destroyRef)
@@ -54,30 +54,28 @@ export class WorkoutPlanDetailsComponent implements OnInit {
       this.isLoading.set(false);
       if (!result) return;
 
-      this.workoutPlan.set(result.workoutPlan);
       this.planConfig.set(result.planConfig);
       this.workouts.set(result.workouts);
-      this.notFound.set(!result.workoutPlan && !result.planConfig && result.workouts.length === 0);
+      this.notFound.set(!result.planConfig && result.workouts.length === 0);
     });
   }
 
   displayName(): string {
-    return this.planConfig()?.planName || this.workoutPlan()?.name || `Plan ${this.planId()}`;
+    return this.planConfig()?.planName || `Plan ${this.planId()}`;
   }
 
   displayDescription(): string {
     return (
       this.planConfig()?.description ||
-      this.workoutPlan()?.description ||
       'Structured training plan synced with your fitness configuration.'
     );
   }
 
   displayGoal(): string {
-    return this.planConfig()?.goal || this.workoutPlan()?.goal || 'General Fitness';
+    return this.planConfig()?.goal || 'General Fitness';
   }
 
   displayStatus(): string {
-    return this.planConfig()?.status || this.workoutPlan()?.status || '';
+    return this.planConfig()?.status || '';
   }
 }
