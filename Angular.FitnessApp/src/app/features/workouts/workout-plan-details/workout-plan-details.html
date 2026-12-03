@@ -1,0 +1,139 @@
+<div class="space-y-6 pb-6 animate-fade-in">
+  <!-- Back Link -->
+  <div class="flex items-center justify-between">
+    <a
+      routerLink="/app/workouts"
+      class="inline-flex items-center gap-2 text-xs font-semibold text-slate-400 hover:text-white transition-colors"
+    >
+      <app-icon name="chevron-left" size="16"/>
+      <span>Back to Workouts & Plans</span>
+    </a>
+  </div>
+
+  @if (isLoading()) {
+    <div class="p-10 rounded-3xl bg-[#161622] border border-white/5 text-center">
+      <p class="text-xs font-semibold text-slate-400 animate-pulse">Loading plan details and workouts...</p>
+    </div>
+  } @else if (notFound()) {
+    <div class="p-12 rounded-3xl bg-[#161622] border border-white/5 text-center">
+      <h2 class="text-lg font-bold text-white mb-2">Training Plan Not Found</h2>
+      <p class="text-xs text-slate-400 mb-5">We could not find plan details for ID "{{ planId() }}".</p>
+      <a
+        routerLink="/app/workouts"
+        class="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#FF5722] text-white text-xs font-bold uppercase tracking-wider"
+      >
+        Browse All Plans
+      </a>
+    </div>
+  } @else {
+    <!-- Plan Overview Hero -->
+    <section class="p-6 rounded-3xl bg-gradient-to-br from-[#1B1B2A] to-[#12121A] border border-white/10 shadow-2xl">
+      <div class="flex flex-wrap items-center gap-2 mb-3">
+        <span class="px-3 py-1 rounded-full bg-[#FF5722]/20 border border-[#FF5722]/30 text-[#FF5722] text-[10px] font-bold uppercase tracking-wider">
+          {{ displayGoal() }}
+        </span>
+        @if (displayStatus()) {
+          <span class="px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-slate-300 text-[10px] font-semibold uppercase">
+            {{ displayStatus() }}
+          </span>
+        }
+        @if (workoutPlan()?.difficulty) {
+          <span class="px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-slate-300 text-[10px] font-semibold capitalize">
+            {{ workoutPlan()!.difficulty }}
+          </span>
+        }
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-black uppercase tracking-tight text-white mb-2">
+        {{ displayName() }}
+      </h1>
+      <p class="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-3xl mb-6">
+        {{ displayDescription() }}
+      </p>
+
+      <!-- FCE Plan Configuration Metadata -->
+      @if (planConfig(); as cfg) {
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="p-4 rounded-2xl bg-black/30 border border-white/5">
+            <span class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Calorie Target Range</span>
+            <span class="text-sm font-black text-white">{{ cfg.minCalorie }} – {{ cfg.maxCalorie }} <span class="text-xs text-[#FF5722]">kcal</span></span>
+          </div>
+          <div class="p-4 rounded-2xl bg-black/30 border border-white/5">
+            <span class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Weekly Cadence</span>
+            <span class="text-sm font-black text-white">{{ cfg.workoutsPerWeek }} <span class="text-xs text-slate-400">workouts/wk</span></span>
+          </div>
+          <div class="p-4 rounded-2xl bg-black/30 border border-white/5">
+            <span class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Estimated Duration</span>
+            <span class="text-sm font-black text-white">{{ cfg.estimatedDuration }}</span>
+          </div>
+          <div class="p-4 rounded-2xl bg-black/30 border border-white/5">
+            <span class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Program Type</span>
+            <span class="text-sm font-black text-white">{{ cfg.programType }}</span>
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Plan Workouts -->
+    <section>
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h2 class="text-base font-bold text-white uppercase tracking-wider">Included Workouts</h2>
+          <p class="text-xs text-slate-400">Sessions assigned to this training plan</p>
+        </div>
+        <span class="text-xs font-bold text-slate-400 bg-white/5 px-3 py-1 rounded-full border border-white/5">
+          {{ workouts().length }} Sessions
+        </span>
+      </div>
+
+      @if (workouts().length === 0) {
+        <div class="p-10 rounded-3xl bg-[#161622] border border-white/5 text-center">
+          <p class="text-xs text-slate-400">No workouts are currently linked to this plan in the catalog.</p>
+        </div>
+      } @else {
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          @for (workout of workouts(); track workout.workoutId) {
+            <a
+              [routerLink]="['/app/workouts', workout.workoutId]"
+              class="rounded-3xl bg-[#161622] border border-white/5 overflow-hidden hover:border-[#FF5722]/50 transition-all duration-300 group flex flex-col justify-between shadow-xl"
+            >
+              <div>
+                <div class="h-40 relative overflow-hidden">
+                  <img
+                    [src]="workout.imageUrl"
+                    [alt]="workout.name"
+                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                  <div class="absolute inset-0 bg-gradient-to-t from-[#161622] via-[#161622]/40 to-transparent"></div>
+                  <div class="absolute top-3 left-3 right-3 flex items-center justify-between">
+                    <span class="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-bold text-[#FF5722] uppercase tracking-wider border border-white/10">
+                      {{ workout.category }}
+                    </span>
+                    <span class="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-semibold text-slate-300 border border-white/10 capitalize">
+                      {{ workout.difficulty }}
+                    </span>
+                  </div>
+                </div>
+                <div class="p-4">
+                  <h3 class="text-base font-bold text-white mb-1 group-hover:text-[#FF5722] transition-colors">
+                    {{ workout.name }}
+                  </h3>
+                  <p class="text-xs text-slate-400 line-clamp-2">{{ workout.description }}</p>
+                </div>
+              </div>
+              <div class="p-4 pt-0 border-t border-white/5 mt-auto flex items-center justify-between text-xs text-slate-300">
+                <span class="flex items-center gap-1">
+                  <app-icon name="clock" size="14" cssClass="text-[#FF5722]"/>
+                  {{ workout.durationInMinutes }}m
+                </span>
+                <span class="text-xs font-bold text-[#FF5722] inline-flex items-center gap-1">
+                  Start <app-icon name="chevron-right" size="14"/>
+                </span>
+              </div>
+            </a>
+          }
+        </div>
+      }
+    </section>
+  }
+</div>

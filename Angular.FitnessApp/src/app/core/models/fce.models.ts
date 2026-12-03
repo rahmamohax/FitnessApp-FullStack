@@ -22,6 +22,13 @@ export enum ActivityLevel {
   TrueBeast = 'TrueBeast'
 }
 
+export enum PlanStatus {
+  None = 'None',
+  Weak = 'Weak',
+  Normal = 'Normal',
+  Hard = 'Hard'
+}
+
 export interface SubmitFitnessStatsRequest {
   userId?: string;
   weight: number; // in kg
@@ -66,6 +73,41 @@ export interface AssignFitnessPlanResponse {
   workoutsPerWeek: number;
   programType: string;
   assignedAt: string;
+}
+
+export interface FitnessPlanConfigResponse {
+  planId: string;
+  planName: string;
+  description: string;
+  goal: string;
+  status: string;
+  minCalorie: number;
+  maxCalorie: number;
+  estimatedDuration: string;
+  workoutsPerWeek: number;
+  programType: string;
+}
+
+export type PlanConfigDetailResponse = FitnessPlanConfigResponse;
+
+export interface MetricsSnapshot {
+  bmr: number;
+  tdee: number;
+  calorieTarget: number;
+  status: string;
+}
+
+export interface RecalculateMetricsRequest {
+  reason?: string;
+  newWeight?: number;
+  triggeredBy?: string;
+}
+
+export interface RecalculateMetricsResponse {
+  userId: string;
+  previousMetrics: MetricsSnapshot;
+  newMetrics: MetricsSnapshot;
+  planReassignment: boolean;
 }
 
 // Client-side preview and local calculation structure

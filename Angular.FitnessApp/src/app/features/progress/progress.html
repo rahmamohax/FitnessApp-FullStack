@@ -9,18 +9,36 @@
         </p>
     </div>
 
-    <button
-        type="button"
-        (click)="openWeightModal.set(true)"
-        class="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-[#FF5722] to-[#FF7043] text-white font-bold text-xs uppercase tracking-wider hover:opacity-95 shadow-lg shadow-[#FF5722]/30 transition-all self-start sm:self-auto"
-    >
-        <app-icon name="plus" size="16"/>
-        <span>Log Weight Entry</span>
-    </button>
+    <div class="flex items-center gap-2.5 flex-wrap self-start sm:self-auto">
+      <!-- Period Filter Pills (GET /api/v1/progress?Period=...) -->
+      <div class="inline-flex p-1 rounded-2xl bg-[#161622] border border-white/10">
+        @for (p of periods; track p) {
+          <button
+            type="button"
+            (click)="selectPeriod(p)"
+            class="px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all"
+            [class.bg-[#FF5722]]="selectedPeriod() === p"
+            [class.text-white]="selectedPeriod() === p"
+            [class.text-slate-400]="selectedPeriod() !== p"
+          >
+            {{ p }}
+          </button>
+        }
+      </div>
+
+      <button
+          type="button"
+          (click)="openWeightModal.set(true)"
+          class="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-[#FF5722] to-[#FF7043] text-white font-bold text-xs uppercase tracking-wider hover:opacity-95 shadow-lg shadow-[#FF5722]/30 transition-all"
+      >
+          <app-icon name="plus" size="16"/>
+          <span>Log Weight</span>
+      </button>
+    </div>
     </section>
 
     <!-- All-Time Stats Cards -->
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <section class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
     <div class="p-4 rounded-3xl bg-[#161622] border border-white/5 shadow-xl">
         <div class="flex items-center justify-between mb-2">
         <span class="text-xs font-medium text-slate-400">Total Workouts</span>
@@ -56,45 +74,122 @@
 
     <div class="p-4 rounded-3xl bg-[#161622] border border-white/5 shadow-xl">
         <div class="flex items-center justify-between mb-2">
-        <span class="text-xs font-medium text-slate-400">Weight Difference</span>
+        <span class="text-xs font-medium text-slate-400">Weight Change</span>
         <div class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
             <app-icon name="activity" size="16"/>
         </div>
         </div>
-        <div class="text-2xl font-black text-white">-{{ progressService.stats().weightLostKg }} <span class="text-xs text-slate-400 font-semibold">kg</span></div>
-        <span class="text-[11px] text-emerald-400 mt-1 block">Towards target weight</span>
+        <div class="text-2xl font-black text-white">{{ progressService.stats().weightLostKg }} <span class="text-xs text-slate-400 font-semibold">kg</span></div>
+        <span class="text-[11px] text-emerald-400 mt-1 block">Cumulative progress</span>
+    </div>
+
+    <div class="p-4 rounded-3xl bg-[#161622] border border-white/5 shadow-xl col-span-2 lg:col-span-1">
+        <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-medium text-slate-400">Workout Streak</span>
+        <div class="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+            <app-icon name="trophy" size="16"/>
+        </div>
+        </div>
+        <div class="text-2xl font-black text-white">{{ progressService.stats().currentStreakDays }} <span class="text-xs text-slate-400 font-semibold">days</span></div>
+        <span class="text-[11px] text-amber-400 mt-1 block">Best: {{ progressService.stats().longestStreakDays }} days</span>
     </div>
     </section>
 
-    <!-- Weight History Timeline -->
-    <section class="p-6 rounded-3xl bg-[#161622] border border-white/5 shadow-xl">
-    <div class="flex items-center justify-between mb-4">
+    <!-- Week-over-Week Comparison Banner -->
+    @if (progressService.weekComparisons(); as comp) {
+      <section class="p-4 rounded-3xl bg-gradient-to-r from-[#1A1A28] to-[#14141E] border border-white/5 flex flex-wrap items-center justify-between gap-4 shadow-xl">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-[#FF5722]/15 text-[#FF5722] flex items-center justify-center">
+            <app-icon name="activity" size="18"/>
+          </div>
+          <div>
+            <h3 class="text-xs font-bold text-white uppercase tracking-wider">Week-over-Week Momentum</h3>
+            <p class="text-xs text-slate-400">
+              {{ comp.currentWeekWorkouts }} workouts this week vs. {{ comp.previousWeekWorkouts }} last week
+            </p>
+          </div>
+        </div>
+
+        <span
+          class="px-3 py-1.5 rounded-full text-xs font-black"
+          [class.bg-emerald-500/15]="comp.percentageChange >= 0"
+          [class.text-emerald-400]="comp.percentageChange >= 0"
+          [class.bg-rose-500/15]="comp.percentageChange < 0"
+          [class.text-rose-400]="comp.percentageChange < 0"
+        >
+          {{ comp.percentageChange >= 0 ? '+' : '' }}{{ comp.percentageChange | number:'1.0-1' }}%
+        </span>
+      </section>
+    }
+
+    <!-- Weight History Trend Chart + Timeline -->
+    <section class="p-6 rounded-3xl bg-[#161622] border border-white/5 shadow-xl space-y-5">
+    <div class="flex items-center justify-between">
         <div>
-        <h2 class="text-base font-bold text-white uppercase tracking-wider">Weight Log History</h2>
-        <p class="text-xs text-slate-400">Recorded weigh-in checkpoints</p>
+        <h2 class="text-base font-bold text-white uppercase tracking-wider">Weight Trend & History</h2>
+        <p class="text-xs text-slate-400">Recorded weigh-in checkpoints synced from ProgressService</p>
         </div>
         <span class="text-xs text-slate-400 font-semibold">{{ progressService.weightHistory().length }} Checkpoints</span>
     </div>
 
-    <div class="space-y-2.5">
-        @for (entry of progressService.weightHistory(); track entry.id) {
-        <div class="p-3.5 rounded-2xl bg-white/5 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-            <div class="w-9 h-9 rounded-xl bg-[#FF5722]/15 text-[#FF5722] flex items-center justify-center font-bold text-xs">
-                ⚖️
-            </div>
-            <div>
-                <h4 class="text-xs font-bold text-white">{{ entry.date }}</h4>
-                <span class="text-[11px] text-slate-400">{{ entry.notes || 'Routine check-in' }}</span>
-            </div>
-            </div>
-
-            <div class="text-right">
-            <span class="text-base font-black text-white">{{ entry.weight }} kg</span>
-            </div>
+    @if (weightChartData(); as chart) {
+      <div class="p-4 rounded-2xl bg-[#101018] border border-white/5">
+        <div class="flex items-center justify-between text-[10px] text-slate-400 font-semibold mb-2">
+          <span>Max: {{ chart.maxWeight }} kg</span>
+          <span>Min: {{ chart.minWeight }} kg</span>
         </div>
-        }
-    </div>
+        <svg viewBox="0 0 600 160" class="w-full h-36 overflow-visible" role="img" aria-label="Weight progress trend chart">
+          <defs>
+            <linearGradient id="weightAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#FF5722" stop-opacity="0.35"/>
+              <stop offset="100%" stop-color="#FF5722" stop-opacity="0.0"/>
+            </linearGradient>
+          </defs>
+          <path [attr.d]="chart.areaPath" fill="url(#weightAreaGrad)"/>
+          <polyline
+            [attr.points]="chart.polyline"
+            fill="none"
+            stroke="#FF5722"
+            stroke-width="3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          @for (pt of chart.points; track $index) {
+            <circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="4.5" fill="#161622" stroke="#FF5722" stroke-width="2.5">
+              <title>{{ pt.date }}: {{ pt.weight }} kg</title>
+            </circle>
+          }
+        </svg>
+      </div>
+    }
+
+    @if (isLoading()) {
+      <p class="text-xs text-slate-400 text-center py-6 animate-pulse">Loading weight history...</p>
+    } @else if (progressService.weightHistory().length === 0) {
+      <div class="py-8 text-center text-xs text-slate-400">
+        No weigh-in entries recorded yet. Tap "Log Weight" above to record your first checkpoint.
+      </div>
+    } @else {
+      <div class="space-y-2.5">
+          @for (entry of progressService.weightHistory(); track entry.id) {
+          <div class="p-3.5 rounded-2xl bg-white/5 flex items-center justify-between">
+              <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-xl bg-[#FF5722]/15 text-[#FF5722] flex items-center justify-center font-bold text-xs">
+                  ⚖️
+              </div>
+              <div>
+                  <h4 class="text-xs font-bold text-white">{{ entry.date }}</h4>
+                  <span class="text-[11px] text-slate-400">{{ entry.notes || 'Routine check-in' }}</span>
+              </div>
+              </div>
+
+              <div class="text-right">
+              <span class="text-base font-black text-white">{{ entry.weight }} kg</span>
+              </div>
+          </div>
+          }
+      </div>
+    }
     </section>
 
     <!-- Achievements & Badges Grid -->
@@ -105,59 +200,65 @@
         <p class="text-xs text-slate-400">Milestones achieved along your fitness progression</p>
         </div>
         <span class="text-xs font-bold text-[#FF5722]">
-        {{ unlockedAchievementsCount() }} / {{ progressService.achievements().length }} Unlocked
+        {{ unlockedAchievementsCount() }} Unlocked
         </span>
     </div>
 
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        @for (ach of progressService.achievements(); track ach.id) {
-        <div
-            class="p-5 rounded-3xl border transition-all flex items-start gap-3.5"
-            [class.bg-[#161622]]="ach.isUnlocked"
-            [class.border-white/10]="ach.isUnlocked"
-            [class.bg-[#12121A]/70]="!ach.isUnlocked"
-            [class.border-white/5]="!ach.isUnlocked"
-            [class.opacity-60]="!ach.isUnlocked"
-        >
-            <div
-            class="w-12 h-12 rounded-2xl flex items-center justify-center text-xl shrink-0"
-            [class.bg-[#FF5722]/20]="ach.isUnlocked"
-            [class.text-[#FF5722]]="ach.isUnlocked"
-            [class.bg-white/5]="!ach.isUnlocked"
-            [class.text-slate-600]="!ach.isUnlocked"
-            >
-            @switch (ach.icon) {
-                @case ('fire') { 🔥 }
-                @case ('trophy') { 🏆 }
-                @case ('zap') { ⚡ }
-                @case ('dumbbell') { 🏋️ }
-                @case ('droplet') { 💧 }
-                @default { ⭐ }
-            }
-            </div>
+    @if (progressService.achievements().length === 0) {
+      <div class="p-10 rounded-3xl bg-[#161622] border border-white/5 text-center text-xs text-slate-400">
+        Complete workouts and maintain streaks to unlock your first achievement badge.
+      </div>
+    } @else {
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          @for (ach of progressService.achievements(); track ach.id) {
+          <div
+              class="p-5 rounded-3xl border transition-all flex items-start gap-3.5"
+              [class.bg-[#161622]]="ach.isUnlocked"
+              [class.border-white/10]="ach.isUnlocked"
+              [class.bg-[#12121A]/70]="!ach.isUnlocked"
+              [class.border-white/5]="!ach.isUnlocked"
+              [class.opacity-60]="!ach.isUnlocked"
+          >
+              <div
+              class="w-12 h-12 rounded-2xl flex items-center justify-center text-xl shrink-0"
+              [class.bg-[#FF5722]/20]="ach.isUnlocked"
+              [class.text-[#FF5722]]="ach.isUnlocked"
+              [class.bg-white/5]="!ach.isUnlocked"
+              [class.text-slate-600]="!ach.isUnlocked"
+              >
+              @switch (ach.icon) {
+                  @case ('fire') { 🔥 }
+                  @case ('trophy') { 🏆 }
+                  @case ('zap') { ⚡ }
+                  @case ('dumbbell') { 🏋️ }
+                  @case ('droplet') { 💧 }
+                  @default { ⭐ }
+              }
+              </div>
 
-            <div class="flex-1 min-w-0">
-            <div class="flex items-center justify-between gap-1 mb-1">
-                <h3 class="text-sm font-bold text-white truncate">{{ ach.title }}</h3>
-                @if (ach.isUnlocked) {
-                <span class="text-[10px] text-emerald-400 font-semibold">Unlocked</span>
-                } @else {
-                <span class="text-[10px] text-slate-500 font-semibold">{{ ach.progressPercent }}%</span>
-                }
-            </div>
-            <p class="text-xs text-slate-400 leading-relaxed mb-2">{{ ach.description }}</p>
+              <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1 mb-1">
+                  <h3 class="text-sm font-bold text-white truncate">{{ ach.title }}</h3>
+                  @if (ach.isUnlocked) {
+                  <span class="text-[10px] text-emerald-400 font-semibold">Unlocked</span>
+                  } @else {
+                  <span class="text-[10px] text-slate-500 font-semibold">{{ ach.progressPercent }}%</span>
+                  }
+              </div>
+              <p class="text-xs text-slate-400 leading-relaxed mb-2">{{ ach.description }}</p>
 
-            @if (!ach.isUnlocked) {
-                <div class="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                <div class="h-full bg-[#FF5722] rounded-full" [style.width.%]="ach.progressPercent"></div>
-                </div>
-            } @else if (ach.unlockedAt) {
-                <span class="text-[10px] text-slate-500">Unlocked {{ ach.unlockedAt }}</span>
-            }
-            </div>
-        </div>
-        }
-    </div>
+              @if (!ach.isUnlocked) {
+                  <div class="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div class="h-full bg-[#FF5722] rounded-full" [style.width.%]="ach.progressPercent"></div>
+                  </div>
+              } @else if (ach.unlockedAt) {
+                  <span class="text-[10px] text-slate-500">Unlocked {{ ach.unlockedAt }}</span>
+              }
+              </div>
+          </div>
+          }
+      </div>
+    }
     </section>
 
     <!-- Log Weight Modal -->
@@ -174,7 +275,7 @@
         </button>
 
         <h3 class="text-xl font-bold text-white mb-1">Log Weight</h3>
-        <p class="text-xs text-slate-400 mb-6">Enter today's measured scale weight in kg.</p>
+        <p class="text-xs text-slate-400 mb-6">Enter today's measured scale weight in kg (40–200 kg).</p>
 
         <div class="space-y-4 mb-6">
             <div>

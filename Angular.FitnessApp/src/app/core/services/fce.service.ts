@@ -1,10 +1,24 @@
 import { inject, Injectable } from '@angular/core';
-import { ActivityLevel, AssignFitnessPlanResponse, CalculateMetricsResponse, FitnessGoal, FitnessMetrics, Gender, SubmitFitnessStatsRequest, SubmitFitnessStatsResponse } from '../models/fce.models';
+import {
+  ActivityLevel,
+  AssignFitnessPlanResponse,
+  CalculateMetricsResponse,
+  FitnessGoal,
+  FitnessMetrics,
+  FitnessPlanConfigResponse,
+  Gender,
+  PlanConfigDetailResponse,
+  PlanStatus,
+  RecalculateMetricsRequest,
+  RecalculateMetricsResponse,
+  SubmitFitnessStatsRequest,
+  SubmitFitnessStatsResponse
+} from '../models/fce.models';
 import { environment } from '../../../environments/environment';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { AuthService } from './auth.service';
-import { map, Observable, of, switchMap, tap, throwError } from 'rxjs';
-import { ApiResponse } from '../models/api-response.model';
+import { map, Observable, switchMap, throwError } from 'rxjs';
+import { ApiResponse, PaginatedResult } from '../models/api-response.model';
 
 @Injectable({
   providedIn: 'root'
@@ -57,10 +71,54 @@ export class FceService {
     );
   }
 
-  getStats(userId?: string): Observable<ApiResponse<SubmitFitnessStatsResponse>>{
+  getStats(userId?: string): Observable<ApiResponse<SubmitFitnessStatsResponse>> {
     const id = userId || this.authService.currentUser()?.id;
     return this.http.get<ApiResponse<SubmitFitnessStatsResponse>>(
       `${this.apiUrl}/stats/${id}`
+    );
+  }
+
+  getPlanConfigs(filterParams?: {
+    goal?: FitnessGoal | string;
+    status?: PlanStatus | string;
+    page?: number;
+    pageSize?: number;
+  }): Observable<ApiResponse<PaginatedResult<FitnessPlanConfigResponse>>> {
+    let params = new HttpParams()
+      .set('page', (filterParams?.page ?? 1).toString())
+      .set('pageSize', (filterParams?.pageSize ?? 12).toString());
+
+    if (filterParams?.goal && filterParams.goal !== 'all' && filterParams.goal !== FitnessGoal.None) {
+      params = params.set('goal', filterParams.goal);
+    }
+    if (filterParams?.status && filterParams.status !== 'all' && filterParams.status !== PlanStatus.None) {
+      params = params.set('status', filterParams.status);
+    }
+
+    return this.http.get<ApiResponse<PaginatedResult<FitnessPlanConfigResponse>>>(
+      `${this.apiUrl}/plan-configs`,
+      { params }
+    );
+  }
+
+  getPlanConfigDetail(planId: string): Observable<ApiResponse<PlanConfigDetailResponse>> {
+    return this.http.get<ApiResponse<PlanConfigDetailResponse>>(
+      `${this.apiUrl}/plans/${encodeURIComponent(planId)}`
+    );
+  }
+
+  recalculateMetrics(
+    request: RecalculateMetricsRequest = {},
+    userId?: string
+  ): Observable<ApiResponse<RecalculateMetricsResponse>> {
+    const id = userId || this.authService.currentUser()?.id;
+    if (!id) {
+      return throwError(() => new Error('No authenticated user ID available.'));
+    }
+
+    return this.http.put<ApiResponse<RecalculateMetricsResponse>>(
+      `${this.apiUrl}/recalculate/${id}`,
+      request
     );
   }
 

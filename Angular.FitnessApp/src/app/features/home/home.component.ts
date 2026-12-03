@@ -35,6 +35,18 @@ export class HomeComponent implements OnInit {
 
   feed = computed(() => this.smartCoachService.homeFeed());
 
+  proteinPercent = computed(() => {
+    const t = this.nutritionService.dailyTracker();
+    if (!t.proteinTarget) return 0;
+    return Math.min(100, Math.round((t.proteinConsumed / t.proteinTarget) * 100));
+  });
+
+  carbsPercent = computed(() => {
+    const t = this.nutritionService.dailyTracker();
+    if (!t.carbsTarget) return 0;
+    return Math.min(100, Math.round((t.carbsConsumed / t.carbsTarget) * 100));
+  });
+
   currentMonthYear = computed(() =>
     new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
   );

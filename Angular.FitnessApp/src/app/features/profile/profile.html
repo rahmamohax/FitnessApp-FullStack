@@ -3,29 +3,46 @@
     <section class="p-6 rounded-3xl bg-[#161622] border border-white/5 shadow-2xl relative overflow-hidden">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
         <div class="flex items-center gap-4">
-        <!-- Avatar with ring and edit icon -->
+        <!-- Avatar with ring and upload button -->
         <div class="relative">
-            <div class="w-20 h-20 rounded-full bg-[#FF5722]/20 border-2 border-[#FF5722] text-[#FF5722] flex items-center justify-center text-2xl font-black shadow-xl shadow-[#FF5722]/20">
-            {{ profileService.profile().firstName.charAt(0) }}
+            <div class="w-20 h-20 rounded-full bg-[#FF5722]/20 border-2 border-[#FF5722] text-[#FF5722] flex items-center justify-center text-2xl font-black shadow-xl shadow-[#FF5722]/20 overflow-hidden">
+            @if (profileService.profile().profilePictureUrl) {
+              <img [src]="profileService.profile().profilePictureUrl" alt="Profile avatar" class="w-full h-full object-cover"/>
+            } @else {
+              {{ profileService.profile().firstName.charAt(0) }}
+            }
             </div>
+            <input
+              #avatarFileInput
+              type="file"
+              accept="image/*"
+              class="hidden"
+              (change)="onFileSelected($event)"
+            />
             <button
             type="button"
-            (click)="openEditInfoModal.set(true)"
-            class="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#FF5722] text-white flex items-center justify-center shadow-md hover:scale-110 transition-transform"
-            title="Edit avatar"
+            [disabled]="isUploadingPicture()"
+            (click)="avatarFileInput.click()"
+            class="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#FF5722] text-white flex items-center justify-center shadow-md hover:scale-110 transition-transform disabled:opacity-50"
+            title="Upload profile picture"
             >
             <app-icon name="plus" size="14"/>
             </button>
         </div>
 
         <div>
-            <div class="flex items-center gap-2 mb-1">
+            <div class="flex items-center gap-2 mb-1 flex-wrap">
             <h1 class="text-xl sm:text-2xl font-black uppercase tracking-tight text-white">
                 {{ profileService.fullName() }}
             </h1>
             <span class="px-2.5 py-0.5 rounded-full bg-[#FF5722]/20 border border-[#FF5722]/30 text-[#FF5722] text-[10px] font-bold uppercase">
-                {{ profileService.profile().membershipTier }}
+                {{ subscriptionService.subscriptionStatus()?.tier || profileService.profile().membershipTier }}
             </span>
+            @if (subscriptionService.subscriptionStatus()?.status; as subStatus) {
+              <span class="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300 text-[10px] font-semibold uppercase">
+                {{ subStatus }}
+              </span>
+            }
             </div>
             <p class="text-xs text-slate-400">{{ profileService.profile().email }}</p>
             <p class="text-[11px] text-slate-500 mt-1">Joined {{ profileService.profile().joinedDate }}</p>
@@ -54,7 +71,19 @@
     </section>
 
     <!-- Key Physical Metrics Grid (Figma weight, goal, activity edit cards) -->
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <section class="space-y-3">
+      <div class="flex items-center justify-between px-1">
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Body & Metabolic Metrics</span>
+        <button
+          type="button"
+          (click)="openRecalculateWorkflow()"
+          class="text-xs font-bold text-[#FF5722] hover:underline inline-flex items-center gap-1"
+        >
+          <app-icon name="sparkles" size="14"/>
+          <span>Recalculate Plan & Metrics</span>
+        </button>
+      </div>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
     <!-- Weight Card with Edit trigger -->
     <div
         (click)="openEditWeightModal.set(true)"
@@ -110,6 +139,7 @@
         {{ profileService.profile().activityLevel }}
         </div>
         <span class="text-[11px] text-slate-400 mt-1 block">BMR: {{ profileService.profile().metrics?.bmr }} kcal</span>
+    </div>
     </div>
     </section>
 
@@ -168,6 +198,20 @@
         (change)="toggleSetting('soundEffects')"
         class="w-5 h-5 rounded bg-[#1C1C28] border-white/20 text-[#FF5722] focus:ring-[#FF5722] cursor-pointer"
         />
+    </div>
+
+    <div class="p-5 flex items-center justify-between">
+        <div>
+        <h3 class="text-sm font-bold text-white">Account Password</h3>
+        <p class="text-xs text-slate-400">Update your login credentials securely</p>
+        </div>
+        <button
+        type="button"
+        (click)="openChangePasswordWorkflow()"
+        class="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white transition-colors"
+        >
+        Change Password
+        </button>
     </div>
 
     <div class="p-5 flex items-center justify-between">
@@ -463,52 +507,285 @@
             <app-icon name="x" size="18"/>
         </button>
 
-        <div class="text-center mb-6">
-            <span class="text-xs font-bold text-[#FF5722] uppercase tracking-wider block mb-1">Super Fitness Tiers</span>
-            <h3 class="text-xl font-bold text-white">Upgrade Membership</h3>
-            <p class="text-xs text-slate-400">Unlock complete AI coaching, custom meal plans & HD videos.</p>
+        <div class="text-center mb-5">
+            <span class="text-xs font-bold text-[#FF5722] uppercase tracking-wider block mb-1">Super Fitness Membership</span>
+            <h3 class="text-xl font-bold text-white">Manage Subscription</h3>
+            <p class="text-xs text-slate-400">Live subscription status synced with SubscriptionService.</p>
         </div>
 
-        <div class="grid grid-cols-2 gap-4 mb-6">
-            <!-- Pro Tier -->
+        @if (subscriptionService.subscriptionStatus(); as status) {
+          <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 mb-5 flex items-center justify-between text-xs">
+            <div>
+              <span class="text-slate-400 block text-[10px] uppercase tracking-wider">Current Membership</span>
+              <span class="font-bold text-white">{{ status.tier }} • {{ status.status }}</span>
+            </div>
+            @if (status.expiresAt) {
+              <div class="text-right">
+                <span class="text-slate-400 block text-[10px] uppercase tracking-wider">Expires</span>
+                <span class="font-semibold text-slate-200">{{ status.expiresAt | date:'mediumDate' }}</span>
+              </div>
+            }
+          </div>
+        }
+
+        <div class="grid grid-cols-2 gap-4 mb-5">
+            <!-- Monthly Premium -->
             <div class="p-4 rounded-2xl bg-white/5 border border-[#FF5722]/40 text-center relative overflow-hidden">
-            <span class="text-[10px] font-bold uppercase tracking-wider text-[#FF5722] block mb-1">Current Plan</span>
-            <h4 class="text-base font-extrabold text-white">Pro Athlete</h4>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#FF5722] block mb-1">1 Month</span>
+            <h4 class="text-base font-extrabold text-white">Premium Monthly</h4>
             <div class="text-2xl font-black text-white my-2">$19<span class="text-xs text-slate-400">/mo</span></div>
             <ul class="text-[11px] text-slate-300 space-y-1 mb-4 text-left">
-                <li>✓ Full Gym Routine Access</li>
-                <li>✓ Smart AI Coach</li>
-                <li>✓ Daily Macro Log</li>
+                <li>✓ Higher API Rate Tier</li>
+                <li>✓ Full Program Access</li>
+                <li>✓ Cancel Anytime</li>
             </ul>
             <button
                 type="button"
                 (click)="upgradeTier('Pro')"
                 class="w-full py-2 rounded-xl bg-[#FF5722] text-white font-bold text-xs"
             >
-                Active Plan
+                {{ subscriptionService.isPremium() ? 'Extend 1 Month' : 'Upgrade (1 Mo)' }}
             </button>
             </div>
 
-            <!-- Elite Tier -->
+            <!-- Annual Premium -->
             <div class="p-4 rounded-2xl bg-gradient-to-b from-[#2A1E1E] to-[#161622] border border-[#FF5722] text-center relative overflow-hidden glow-orange-sm">
-            <span class="text-[10px] font-bold uppercase tracking-wider text-[#FF8A65] block mb-1">Recommended</span>
-            <h4 class="text-base font-extrabold text-white">Elite Beast</h4>
-            <div class="text-2xl font-black text-white my-2">$39<span class="text-xs text-slate-400">/mo</span></div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#FF8A65] block mb-1">12 Months</span>
+            <h4 class="text-base font-extrabold text-white">Premium Annual</h4>
+            <div class="text-2xl font-black text-white my-2">$199<span class="text-xs text-slate-400">/yr</span></div>
             <ul class="text-[11px] text-slate-300 space-y-1 mb-4 text-left">
-                <li>✓ Everything in Pro</li>
-                <li>✓ 1-on-1 Certified Review</li>
-                <li>✓ Form Biomechanics AI</li>
+                <li>✓ Everything in Monthly</li>
+                <li>✓ 12 Months Continuous Access</li>
+                <li>✓ Priority Gateway Limits</li>
             </ul>
             <button
                 type="button"
                 (click)="upgradeTier('Elite')"
                 class="w-full py-2 rounded-xl bg-gradient-to-r from-[#FF5722] to-[#FF7043] text-white font-bold text-xs shadow-md shadow-[#FF5722]/40"
             >
-                Upgrade to Elite
+                {{ subscriptionService.isPremium() ? 'Extend 12 Months' : 'Upgrade (12 Mo)' }}
             </button>
             </div>
         </div>
+
+        @if (subscriptionService.isPremium()) {
+          <div class="pt-4 border-t border-white/10">
+            @if (!confirmCancelSubscription()) {
+              <button
+                type="button"
+                (click)="confirmCancelSubscription.set(true)"
+                class="w-full py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 text-xs font-bold uppercase tracking-wider transition-colors"
+              >
+                Cancel Subscription
+              </button>
+            } @else {
+              <div class="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-3">
+                <p class="text-xs text-rose-200 text-center">
+                  Are you sure you want to cancel your Premium subscription?
+                </p>
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    (click)="confirmCancelSubscription.set(false)"
+                    class="flex-1 py-2 rounded-xl border border-white/10 text-xs font-semibold text-slate-300 hover:bg-white/5"
+                  >
+                    Keep Premium
+                  </button>
+                  <button
+                    type="button"
+                    [disabled]="isCancelingSubscription()"
+                    (click)="cancelCurrentSubscription()"
+                    class="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold uppercase disabled:opacity-50"
+                  >
+                    {{ isCancelingSubscription() ? 'Canceling...' : 'Confirm Cancel' }}
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        }
         </div>
+    </div>
+    }
+
+    <!-- Recalculate Metrics & Plan Modal (PUT /api/v1/fitness/recalculate/{userId}) -->
+    @if (openRecalculateModal()) {
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+      <div class="relative w-full max-w-md rounded-3xl bg-[#161622] border border-white/10 p-6 shadow-2xl">
+        <button
+          type="button"
+          (click)="openRecalculateModal.set(false)"
+          class="absolute top-4 right-4 text-slate-400 hover:text-white p-2"
+          aria-label="Close modal"
+        >
+          <app-icon name="x" size="18"/>
+        </button>
+
+        <span class="text-xs font-bold text-[#FF5722] uppercase tracking-wider block mb-1">Fitness Calculation Engine</span>
+        <h3 class="text-xl font-bold text-white mb-1">Recalculate Metrics & Plan</h3>
+        <p class="text-xs text-slate-400 mb-5">
+          Re-evaluate your BMR, TDEE, calorie target, and assigned fitness plan using your latest weight.
+        </p>
+
+        @if (recalculationResult(); as result) {
+          <div class="space-y-4 mb-6">
+            @if (result.planReassignment) {
+              <div class="p-3 rounded-2xl bg-[#FF5722]/15 border border-[#FF5722]/40 text-xs text-[#FF8A65] font-semibold">
+                Your metabolic status shifted — a matching fitness plan was automatically assigned!
+              </div>
+            }
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div class="p-3.5 rounded-2xl bg-white/5 border border-white/5 space-y-1.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Previous</span>
+                <div class="text-slate-300">BMR: <strong class="text-white">{{ result.previousMetrics.bmr }}</strong> kcal</div>
+                <div class="text-slate-300">TDEE: <strong class="text-white">{{ result.previousMetrics.tdee }}</strong> kcal</div>
+                <div class="text-slate-300">Target: <strong class="text-white">{{ result.previousMetrics.calorieTarget }}</strong> kcal</div>
+                <div class="text-slate-300">Status: <strong class="text-white">{{ result.previousMetrics.status }}</strong></div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-[#FF5722]/10 border border-[#FF5722]/30 space-y-1.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-[#FF5722] block">Updated</span>
+                <div class="text-slate-200">BMR: <strong class="text-white">{{ result.newMetrics.bmr }}</strong> kcal</div>
+                <div class="text-slate-200">TDEE: <strong class="text-white">{{ result.newMetrics.tdee }}</strong> kcal</div>
+                <div class="text-slate-200">Target: <strong class="text-[#FF5722]">{{ result.newMetrics.calorieTarget }}</strong> kcal</div>
+                <div class="text-slate-200">Status: <strong class="text-white">{{ result.newMetrics.status }}</strong></div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              (click)="openRecalculateModal.set(false)"
+              class="w-full py-3 rounded-xl bg-gradient-to-r from-[#FF5722] to-[#FF7043] text-white font-bold text-xs uppercase tracking-wider"
+            >
+              Done
+            </button>
+          </div>
+        } @else {
+          <div class="space-y-4 mb-6">
+            <div>
+              <label for="recalcWeight" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                Updated Weight (kg, 40–200)
+              </label>
+              <input
+                id="recalcWeight"
+                type="number"
+                min="40"
+                max="200"
+                step="0.5"
+                [(ngModel)]="recalcNewWeight"
+                class="w-full px-3.5 py-3 rounded-2xl bg-[#1C1C28] border border-white/10 text-white text-sm font-bold focus:outline-none focus:border-[#FF5722]"
+              />
+            </div>
+
+            <div>
+              <label for="recalcReason" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                Reason (Optional)
+              </label>
+              <input
+                id="recalcReason"
+                type="text"
+                [(ngModel)]="recalcReason"
+                placeholder="e.g. Monthly body composition check"
+                class="w-full px-3.5 py-3 rounded-2xl bg-[#1C1C28] border border-white/10 text-white text-xs focus:outline-none focus:border-[#FF5722]"
+              />
+            </div>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <button
+              type="button"
+              (click)="openRecalculateModal.set(false)"
+              class="flex-1 py-3 rounded-xl border border-white/10 text-xs font-semibold text-slate-300 hover:bg-white/5"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              [disabled]="isRecalculating()"
+              (click)="runRecalculation()"
+              class="flex-1 py-3 rounded-xl bg-gradient-to-r from-[#FF5722] to-[#FF7043] text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-[#FF5722]/30 disabled:opacity-50"
+            >
+              {{ isRecalculating() ? 'Calculating...' : 'Recalculate' }}
+            </button>
+          </div>
+        }
+      </div>
+    </div>
+    }
+
+    <!-- Change Password Modal (PUT /api/v1/profile/change-password) -->
+    @if (openChangePasswordModal()) {
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+      <div class="relative w-full max-w-md rounded-3xl bg-[#161622] border border-white/10 p-6 shadow-2xl">
+        <button
+          type="button"
+          (click)="openChangePasswordModal.set(false)"
+          class="absolute top-4 right-4 text-slate-400 hover:text-white p-2"
+          aria-label="Close modal"
+        >
+          <app-icon name="x" size="18"/>
+        </button>
+
+        <span class="text-xs font-bold text-[#FF5722] uppercase tracking-wider block mb-1">Account Security</span>
+        <h3 class="text-xl font-bold text-white mb-1">Change Password</h3>
+        <p class="text-xs text-slate-400 mb-5">
+          Minimum 6 characters including an uppercase letter, a digit, and a special character.
+        </p>
+
+        <div class="space-y-4 mb-6">
+          <div>
+            <label for="currentPassword" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+              Current Password
+            </label>
+            <input
+              id="currentPassword"
+              type="password"
+              [(ngModel)]="currentPassword"
+              class="w-full px-3.5 py-3 rounded-2xl bg-[#1C1C28] border border-white/10 text-white text-xs focus:outline-none focus:border-[#FF5722]"
+            />
+          </div>
+          <div>
+            <label for="newPassword" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+              New Password
+            </label>
+            <input
+              id="newPassword"
+              type="password"
+              [(ngModel)]="newPassword"
+              class="w-full px-3.5 py-3 rounded-2xl bg-[#1C1C28] border border-white/10 text-white text-xs focus:outline-none focus:border-[#FF5722]"
+            />
+          </div>
+          <div>
+            <label for="confirmNewPassword" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+              Confirm New Password
+            </label>
+            <input
+              id="confirmNewPassword"
+              type="password"
+              [(ngModel)]="confirmNewPassword"
+              class="w-full px-3.5 py-3 rounded-2xl bg-[#1C1C28] border border-white/10 text-white text-xs focus:outline-none focus:border-[#FF5722]"
+            />
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <button
+            type="button"
+            (click)="openChangePasswordModal.set(false)"
+            class="flex-1 py-3 rounded-xl border border-white/10 text-xs font-semibold text-slate-300 hover:bg-white/5"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            [disabled]="isChangingPassword()"
+            (click)="submitChangePassword()"
+            class="flex-1 py-3 rounded-xl bg-gradient-to-r from-[#FF5722] to-[#FF7043] text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-[#FF5722]/30 disabled:opacity-50"
+          >
+            {{ isChangingPassword() ? 'Updating...' : 'Update Password' }}
+          </button>
+        </div>
+      </div>
     </div>
     }
 

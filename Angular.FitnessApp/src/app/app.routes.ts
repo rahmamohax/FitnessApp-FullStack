@@ -61,6 +61,10 @@ export const routes: Routes = [
         loadComponent: () => import('./features/workouts/workout-list/workout-list.component').then(m => m.WorkoutListComponent)
       },
       {
+        path: 'workouts/plans/:planId',
+        loadComponent: () => import('./features/workouts/workout-plan-details/workout-plan-details.component').then(m => m.WorkoutPlanDetailsComponent)
+      },
+      {
         path: 'workouts/:id',
         loadComponent: () => import('./features/workouts/workout-details/workout-details.component').then(m => m.WorkoutDetailsComponent)
       },

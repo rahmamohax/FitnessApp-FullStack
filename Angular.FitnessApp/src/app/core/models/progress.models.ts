@@ -1,3 +1,34 @@
+export type ProgressPeriod = 'Weekly' | 'Monthly' | 'Yearly' | 'All';
+
+export interface ViewProgressStatsResponse {
+  totalWorkouts: number;
+  totalCaloriesBurned: number;
+  totalWeightLost: number;
+  currentStreak: number;
+  longestStreak: number;
+}
+
+export interface BackendWeightHistoryDetailEntry {
+  weight: number;
+  date: string;
+  notes?: string;
+}
+
+export interface WeightHistoryResponse {
+  weightEntries: BackendWeightHistoryDetailEntry[];
+}
+
+export interface BackendUserAchievementEntry {
+  name: string;
+  description: string;
+  iconUrl?: string;
+  earnedAt: string;
+}
+
+export interface UserAchievementsResponse {
+  achievements: BackendUserAchievementEntry[];
+}
+
 export interface BackendStatisticsSummaryDto {
   totalWorkouts: number;
   totalCaloriesBurned: number;

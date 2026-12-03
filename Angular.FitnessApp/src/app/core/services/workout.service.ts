@@ -1,6 +1,8 @@
 import { Injectable, signal, inject, effect } from '@angular/core';
 import {
+  BackendExerciseSummaryViewModel,
   BackendStartSessionResponse,
+  BackendWorkoutByPlanViewModel,
   BackendWorkoutDetailsViewModel,
   BackendWorkoutPlanViewModel,
   BackendWorkoutViewModel,
@@ -214,6 +216,81 @@ export class WorkoutService {
 
     this.inFlightPlans$ = request$;
     return request$;
+  }
+
+  fetchWorkoutPlanById(planId: string): Observable<WorkoutPlan> {
+    return this.http
+      .get<ApiResponse<BackendWorkoutPlanViewModel>>(`${this.apiUrl}/workout-plans/${(planId)}`)
+      .pipe(
+        map(res => {
+          const p = res.data;
+          if (!res.isSuccess || !p) {
+            throw new Error(res.message || 'Workout plan not found');
+          }
+          return {
+            planId: p.planId,
+            name: p.name,
+            description: p.description || 'Structured progressive training program.',
+            goal: p.goal || 'General Fitness',
+            status: p.status || 'Active',
+            difficulty: p.difficulty || 'Intermediate'
+          };
+        })
+      );
+  }
+
+  fetchWorkoutsByPlan(planId: string): Observable<WorkoutDetails[]> {
+    return this.http
+      .get<ApiResponse<BackendWorkoutByPlanViewModel[]>>(`${this.apiUrl}/workouts/by-plan/${encodeURIComponent(planId)}`)
+      .pipe(
+        map(res => {
+          if (!res.isSuccess || !res.data) {
+            return [];
+          }
+          return res.data.map(item => {
+            const catKey = (item.workoutCategory || '').toLowerCase();
+            const existing = this.detailsCache.get(item.workoutId);
+            return {
+              workoutId: item.workoutId,
+              name: item.workoutName,
+              planId: item.planId,
+              category: item.workoutCategory,
+              difficulty: item.workoutDifficulty,
+              durationInMinutes: item.durationInMinutes,
+              caloriesBurn: Math.round(item.durationInMinutes * 8.5),
+              description: existing?.description || `${item.workoutName} routine focused on ${item.workoutCategory} training.`,
+              imageUrl: existing?.imageUrl || this.categoryImages[catKey] || this.categoryImages['fullbody'],
+              exercisesCount: existing?.exercises.length || 4,
+              exercises: existing?.exercises || []
+            };
+          });
+        })
+      );
+  }
+
+  fetchExercises(page = 1, pageSize = 12): Observable<BackendExerciseSummaryViewModel[]> {
+    const params = new HttpParams()
+      .set('Page', page.toString())
+      .set('PageSize', pageSize.toString());
+
+    return this.http
+      .get<ApiResponse<BackendExerciseSummaryViewModel[]>>(`${this.apiUrl}/exercises`, { params })
+      .pipe(
+        map(res => (res.isSuccess && res.data ? res.data : []))
+      );
+  }
+
+  fetchExerciseById(id: number): Observable<BackendExerciseSummaryViewModel> {
+    return this.http
+      .get<ApiResponse<BackendExerciseSummaryViewModel>>(`${this.apiUrl}/exercises/${id}`)
+      .pipe(
+        map(res => {
+          if (!res.isSuccess || !res.data) {
+            throw new Error(res.message || 'Exercise not found');
+          }
+          return res.data;
+        })
+      );
   }
 
   getWorkouts(params?: { category?: string; difficulty?: string; search?: string }): Workout[] {
