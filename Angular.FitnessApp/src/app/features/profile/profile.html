@@ -568,7 +568,12 @@
             </div>
         </div>
 
-        @if (subscriptionService.isPremium()) {
+        @if (subscriptionService.isPremium() && !subscriptionService.canCancel()) {
+          <p class="pt-4 border-t border-white/10 text-xs text-slate-300 text-center">
+            Auto-renewal is off. Premium stays active until the expiry date above.
+          </p>
+        }
+        @if (subscriptionService.canCancel()) {
           <div class="pt-4 border-t border-white/10">
             @if (!confirmCancelSubscription()) {
               <button

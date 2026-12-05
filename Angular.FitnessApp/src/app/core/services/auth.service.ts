@@ -1,4 +1,4 @@
-import { Injectable, signal, computed, effect, inject } from '@angular/core';
+import { Injectable, signal, computed, effect, inject, DestroyRef } from '@angular/core';
 import { Router } from '@angular/router';
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { Observable, tap, throwError } from 'rxjs';
@@ -92,6 +92,8 @@ export class AuthService {
   readonly isPremium = computed(() => this.currentUser()?.isPremium ?? false);
 
   constructor() {
+    this.syncAcrossTabs();
+
     // Automatically persist auth state changes to localStorage
     effect(() => {
       const state = this.authState();
@@ -113,12 +115,38 @@ export class AuthService {
     return this.authState()?.refreshToken ?? null;
   }
 
+  /**
+   * Another tab that refreshes or logs out rewrites the stored session. Adopt it here, so this
+   * tab does not keep using a refresh token that has already been rotated (which the server
+   * rejects) and does not stay signed in after a logout elsewhere.
+   */
+  private syncAcrossTabs(): void {
+    if (typeof window === 'undefined') return;
+
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key !== this.STORAGE_KEY) return;
+      const next = this.parseSession(event.newValue);
+      if (next) {
+        this.authState.set(next);
+      } else if (this.authState()) {
+        this.authState.set(null);
+        this.router.navigate(['/auth/login']);
+      }
+    };
+
+    window.addEventListener('storage', onStorage);
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('storage', onStorage));
+  }
+
   private getInitialState(): AuthSession | null {
     if (typeof window === 'undefined' || !window.localStorage) {
       return null;
     }
 
-    const saved = localStorage.getItem(this.STORAGE_KEY);
+    return this.parseSession(localStorage.getItem(this.STORAGE_KEY));
+  }
+
+  private parseSession(saved: string | null): AuthSession | null {
     if (!saved) {
       return null;
     }
@@ -190,7 +218,9 @@ export class AuthService {
       tap(response => {
         if (response.isSuccess && response.data) {
           const current = this.authState();
-          const user = current?.user ?? buildUserFromToken(
+          // Rebuild the user from the new token: its claims (e.g. isPremium after an upgrade)
+          // may have changed since login. Profile completion is not a token claim, so keep it.
+          const user = buildUserFromToken(
             response.data.accessToken,
             current?.user?.isProfileComplete ?? true
           );
@@ -270,7 +300,8 @@ export class AuthService {
   logout(): void {
     const token = this.getAccessToken();
     if (token) {
-      this.http.post<ApiResponse<void>>(`${this.apiUrl}/logout`, {}).subscribe({
+      // Sending this session's refresh token ends only this session, not the user's other devices.
+      this.http.post<ApiResponse<void>>(`${this.apiUrl}/logout`, { refreshToken: this.getRefreshToken() }).subscribe({
         error: () => {},
       });
     }

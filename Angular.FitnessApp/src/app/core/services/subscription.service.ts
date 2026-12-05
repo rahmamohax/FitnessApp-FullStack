@@ -1,6 +1,6 @@
 import { inject, Injectable, signal, computed, effect } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, tap } from 'rxjs';
+import { catchError, concatMap, EMPTY, Observable, take, takeWhile, tap, timer } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/api-response.model';
 import { AuthService } from './auth.service';
@@ -36,6 +36,8 @@ export class SubscriptionService {
     const s = this.subscriptionStatusSignal();
     return s?.status?.toLowerCase() === 'active' && s?.tier?.toLowerCase() === 'premium';
   });
+  /** Premium, and renewal has not been cancelled. */
+  readonly canCancel = computed(() => this.isPremium() && this.subscriptionStatusSignal()?.autoRenew !== false);
 
   getStatus(): Observable<ApiResponse<SubscriptionStatusResponse>> {
     return this.http.get<ApiResponse<SubscriptionStatusResponse>>(`${this.apiUrl}/status`).pipe(
@@ -57,9 +59,24 @@ export class SubscriptionService {
       tap(res => {
         if (res.isSuccess && res.data) {
           this.subscriptionStatusSignal.set(res.data);
+          this.syncPremiumClaim();
         }
       })
     );
+  }
+
+  /**
+   * The Auth service learns about the upgrade from an event, a moment after this call returns.
+   * Refresh the session (up to 3 times) until the access token carries isPremium, so the rest
+   * of the app and the gateway's rate-limit tier see the Premium user.
+   */
+  private syncPremiumClaim(): void {
+    if (this.authService.isPremium()) return;
+    timer(1000, 2000).pipe(
+      take(3),
+      concatMap(() => this.authService.refreshToken().pipe(catchError(() => EMPTY))),
+      takeWhile(() => !this.authService.isPremium())
+    ).subscribe();
   }
 
   cancelSubscription(): Observable<ApiResponse<boolean>> {
@@ -68,9 +85,10 @@ export class SubscriptionService {
         if (res.isSuccess) {
           const current = this.subscriptionStatusSignal();
           if (current) {
+            // Cancelling turns renewal off; the paid period still runs until expiresAt.
             this.subscriptionStatusSignal.set({
               ...current,
-              status: 'Canceled'
+              autoRenew: false
             });
           }
         }

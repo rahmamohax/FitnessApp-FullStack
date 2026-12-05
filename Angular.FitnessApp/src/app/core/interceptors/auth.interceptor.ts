@@ -24,6 +24,12 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       if (error.status !== 401 || !token) {
         return throwError(() => error);
       }
+      // Another tab may already have refreshed the session (shared via localStorage).
+      // Retry with that token instead of spending the old, already-rotated refresh token.
+      const latestToken = authService.getAccessToken();
+      if (latestToken && latestToken !== token) {
+        return next(req.clone({ setHeaders: { Authorization: `Bearer ${latestToken}` } }));
+      }
       // If no refresh token exists, immediately log out and redirect
       const refreshToken = authService.getRefreshToken();
       if (!refreshToken) {

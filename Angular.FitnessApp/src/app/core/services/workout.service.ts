@@ -220,7 +220,7 @@ export class WorkoutService {
 
   fetchWorkoutPlanById(planId: string): Observable<WorkoutPlan> {
     return this.http
-      .get<ApiResponse<BackendWorkoutPlanViewModel>>(`${this.apiUrl}/workout-plans/${(planId)}`)
+      .get<ApiResponse<BackendWorkoutPlanViewModel>>(`${this.apiUrl}/workout-plans/${encodeURIComponent(planId)}`)
       .pipe(
         map(res => {
           const p = res.data;

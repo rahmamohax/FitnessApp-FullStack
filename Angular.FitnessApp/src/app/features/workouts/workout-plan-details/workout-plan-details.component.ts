@@ -4,8 +4,34 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { WorkoutService } from '../../../core/services/workout.service';
 import { FceService } from '../../../core/services/fce.service';
-import { WorkoutDetails } from '../../../core/models/workout.models';
+import { WorkoutDetails, WorkoutPlan } from '../../../core/models/workout.models';
 import { PlanConfigDetailResponse } from '../../../core/models/fce.models';
+
+/** Workout-service plan IDs are "plan-…"; anything else is an FCE plan configuration ID. */
+export function isWorkoutServicePlanId(planId: string): boolean {
+  return planId.startsWith('plan-');
+}
+
+/** Header fields the screen shows for either kind of plan. */
+interface PlanSummary {
+  name: string;
+  description: string;
+  goal: string;
+  status: string;
+}
+
+function fromWorkoutPlan(plan: WorkoutPlan): PlanSummary {
+  return {
+    name: plan.name,
+    description: plan.description ?? '',
+    goal: plan.goal ?? '',
+    status: plan.difficulty ?? ''
+  };
+}
+
+function fromPlanConfig(cfg: PlanConfigDetailResponse): PlanSummary {
+  return { name: cfg.planName, description: cfg.description, goal: cfg.goal, status: cfg.status };
+}
 import { IconComponent } from '../../../shared/components/icon/icon.component';
 
 @Component({
@@ -22,7 +48,9 @@ export class WorkoutPlanDetailsComponent implements OnInit {
 
   isLoading = signal<boolean>(true);
   planId = signal<string>('');
+  /** FCE configuration: only for FCE plan IDs; drives the metadata cards. */
   planConfig = signal<PlanConfigDetailResponse | null>(null);
+  plan = signal<PlanSummary | null>(null);
   workouts = signal<WorkoutDetails[]>([]);
   notFound = signal<boolean>(false);
 
@@ -39,11 +67,24 @@ export class WorkoutPlanDetailsComponent implements OnInit {
           return of(null);
         }
 
+        // Two ID spaces reach this screen: Workout-service plans ("plan-foundation") from the
+        // workouts tab, and FCE plan configurations ("get-fitter-hard") from the recommended
+        // plan. Ask the service that owns the ID for the plan itself; the Workout service
+        // resolves FCE IDs to matching workouts.
+        const plan$ = isWorkoutServicePlanId(planId)
+          ? this.workoutService.fetchWorkoutPlanById(planId).pipe(
+              map(plan => ({ summary: fromWorkoutPlan(plan), config: null })),
+              catchError(() => of(null))
+            )
+          : this.fceService.getPlanConfigDetail(planId).pipe(
+              map(res => (res.isSuccess && res.data
+                ? { summary: fromPlanConfig(res.data), config: res.data }
+                : null)),
+              catchError(() => of(null))
+            );
+
         return forkJoin({
-          planConfig: this.fceService.getPlanConfigDetail(planId).pipe(
-            map(res => (res.isSuccess ? res.data : null)),
-            catchError(() => of(null))
-          ),
+          plan: plan$,
           workouts: this.workoutService.fetchWorkoutsByPlan(planId).pipe(
             catchError(() => of([] as WorkoutDetails[]))
           )
@@ -54,28 +95,29 @@ export class WorkoutPlanDetailsComponent implements OnInit {
       this.isLoading.set(false);
       if (!result) return;
 
-      this.planConfig.set(result.planConfig);
+      this.plan.set(result.plan?.summary ?? null);
+      this.planConfig.set(result.plan?.config ?? null);
       this.workouts.set(result.workouts);
-      this.notFound.set(!result.planConfig && result.workouts.length === 0);
+      this.notFound.set(!result.plan && result.workouts.length === 0);
     });
   }
 
   displayName(): string {
-    return this.planConfig()?.planName || `Plan ${this.planId()}`;
+    return this.plan()?.name || `Plan ${this.planId()}`;
   }
 
   displayDescription(): string {
     return (
-      this.planConfig()?.description ||
+      this.plan()?.description ||
       'Structured training plan synced with your fitness configuration.'
     );
   }
 
   displayGoal(): string {
-    return this.planConfig()?.goal || 'General Fitness';
+    return this.plan()?.goal || 'General Fitness';
   }
 
   displayStatus(): string {
-    return this.planConfig()?.status || '';
+    return this.plan()?.status || '';
   }
 }

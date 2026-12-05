@@ -8,6 +8,8 @@ export interface SubscriptionStatusResponse {
   status: string;
   expiresAt: string | null;
   updatedAt: string | null;
+  /** false on an active subscription = cancelled: access continues until expiresAt, no renewal. */
+  autoRenew?: boolean;
 }
 
 export interface UpgradeToPremiumRequest {
