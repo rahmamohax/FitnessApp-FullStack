@@ -345,9 +345,8 @@ export class ProfileComponent implements OnInit {
       next: (res) => {
         this.isCancelingSubscription.set(false);
         if (res.isSuccess) {
-          this.profileService.upgradeSubscription('Free');
           this.confirmCancelSubscription.set(false);
-          this.toastService.info('Your Premium subscription has been canceled.', 'Subscription Canceled');
+          this.toastService.info('Auto-renewal is off. Premium stays active until the end of the paid period.', 'Subscription Canceled');
           this.openSubscriptionModal.set(false);
         }
       },
